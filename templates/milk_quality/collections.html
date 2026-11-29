@@ -78,18 +78,20 @@
       margin-top: 0.3rem;
     }
     .bacto-modal-meta { color: var(--muted); font-size: 0.8125rem; margin: 0 0 0.75rem; }
-    #bacto-driver-table { width: 100%; border-collapse: collapse; }
-    #bacto-driver-table th, #bacto-driver-table td {
+    #bacto-driver-table, #ab-fail-table { width: 100%; border-collapse: collapse; }
+    #bacto-driver-table th, #bacto-driver-table td,
+    #ab-fail-table th, #ab-fail-table td {
       padding: 0.45rem 0.6rem;
       text-align: left;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
-    #bacto-driver-table td.num, #bacto-driver-table th.num {
+    #bacto-driver-table td.num, #bacto-driver-table th.num,
+    #ab-fail-table td.num, #ab-fail-table th.num {
       text-align: right;
       font-variant-numeric: tabular-nums;
     }
-    #bacto-driver-table thead th {
+    #bacto-driver-table thead th, #ab-fail-table thead th {
       background: #1e3a5f;
       color: #fff;
       font-weight: 600;
@@ -99,6 +101,7 @@
     #bacto-driver-table tfoot td { font-weight: 700; background: #f3f4f6; }
     #bacto-driver-table td.warn { color: #b45309; font-weight: 600; }
     #bacto-driver-table td.bad { color: #b91c1c; font-weight: 600; }
+    #ab-fail-table tbody tr.nml-only td { color: var(--muted); }
     .chart-toolbar { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
     .chart-toolbar .section-label { margin: 0; }
     .smoothing-slicer, .outlier-slicer { display: inline-flex; grid-template-columns: none; gap: 0; }
@@ -532,6 +535,30 @@
         </div>
       </div>
 
+      <div id="ab-fail-modal" class="chart-modal" hidden>
+        <div class="chart-modal-backdrop" data-close-ab="1"></div>
+        <div class="chart-modal-body bacto-modal-body" role="dialog" aria-modal="true" aria-labelledby="ab-fail-modal-title">
+          <div class="chart-modal-head">
+            <h3 id="ab-fail-modal-title">Antibiotic fails</h3>
+            <div class="chart-modal-actions">
+              <button type="button" class="secondary small" data-close-ab="1">Close</button>
+            </div>
+          </div>
+          <p class="bacto-modal-meta" id="ab-fail-modal-meta"></p>
+          <table id="ab-fail-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th class="num">Volume (L)</th>
+                <th>Sample</th>
+                <th>Farm</th>
+              </tr>
+            </thead>
+            <tbody id="ab-fail-body"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="action-bar">
         <button type="button" class="secondary small" id="download-csv-btn">Export CSV</button>
         <button type="button" class="secondary small" id="download-xlsx-btn">Export XLSX</button>
@@ -838,6 +865,8 @@
           label: 'Antibiotic fails',
           value: String(summary.antibiotic_fails || 0),
           warn: (summary.antibiotic_fails || 0) > 0,
+          expand: 'antibiotic',
+          hint: 'Click for fail details',
         },
       ];
       document.getElementById('summary-cards').innerHTML = cards.map(c => {
@@ -853,6 +882,9 @@
       }).join('');
       if (!document.getElementById('bactoscan-modal').hidden) {
         renderBactoDriverTable();
+      }
+      if (!document.getElementById('ab-fail-modal').hidden) {
+        renderAbFailTable();
       }
     }
 
@@ -1036,12 +1068,66 @@
     }
 
     function openBactoDriverModal() {
+      closeAbFailModal();
       renderBactoDriverTable();
       document.getElementById('bactoscan-modal').hidden = false;
     }
 
     function closeBactoDriverModal() {
       document.getElementById('bactoscan-modal').hidden = true;
+    }
+
+    function failDate(row) {
+      return row.collection_date || row.sample_date || '';
+    }
+
+    function antibioticFailRows() {
+      return rows.concat(unmatchedNml)
+        .filter((r) => r.antibiotic_pass === false)
+        .sort((a, b) => {
+          const ad = failDate(a);
+          const bd = failDate(b);
+          if (ad > bd) return -1;
+          if (ad < bd) return 1;
+          const farmCmp = String(a.farm || '').localeCompare(String(b.farm || ''));
+          if (farmCmp) return farmCmp;
+          return String(a.sample_id || '').localeCompare(String(b.sample_id || ''));
+        });
+    }
+
+    function renderAbFailTable() {
+      const fails = antibioticFailRows();
+      const tbody = document.getElementById('ab-fail-body');
+      const meta = document.getElementById('ab-fail-modal-meta');
+      const n = fails.length;
+      if (!n) {
+        meta.textContent = 'No antibiotic fails in the current filters.';
+        tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No antibiotic fails for the current filters.</td></tr>';
+        return;
+      }
+      const unmatched = fails.filter((r) => r.nml_only || r.volume_litres == null).length;
+      meta.textContent = n + ' antibiotic fail' + (n === 1 ? '' : 's') +
+        ' in the current filters.' +
+        (unmatched ? ' Unmatched NML samples have no collection volume.' : '');
+      tbody.innerHTML = fails.map((row) => {
+        const cls = (row.nml_only || row.volume_litres == null) ? ' class="nml-only"' : '';
+        return '<tr' + cls + '>' +
+          '<td>' + escapeHtml(formatDate(failDate(row))) + '</td>' +
+          '<td class="num">' + escapeHtml(intFmt(row.volume_litres) || '—') + '</td>' +
+          '<td>' + escapeHtml(row.sample_id) + '</td>' +
+          '<td>' + escapeHtml(row.farm) + '</td>' +
+          '</tr>';
+      }).join('');
+    }
+
+    function openAbFailModal() {
+      closeBactoDriverModal();
+      renderAbFailTable();
+      document.getElementById('ab-fail-modal').hidden = false;
+    }
+
+    function closeAbFailModal() {
+      document.getElementById('ab-fail-modal').hidden = true;
     }
 
     function allDates() {
@@ -1382,15 +1468,23 @@
         if (modalChart) modalChart.resetZoom();
       });
       document.getElementById('summary-cards').addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-expand="bactoscan"]');
+        const btn = e.target.closest('[data-expand]');
         if (!btn) return;
-        openBactoDriverModal();
+        if (btn.dataset.expand === 'bactoscan') openBactoDriverModal();
+        if (btn.dataset.expand === 'antibiotic') openAbFailModal();
       });
       document.querySelectorAll('#bactoscan-modal [data-close-bacto]').forEach(el => {
         el.addEventListener('click', closeBactoDriverModal);
       });
+      document.querySelectorAll('#ab-fail-modal [data-close-ab]').forEach(el => {
+        el.addEventListener('click', closeAbFailModal);
+      });
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
+        if (!document.getElementById('ab-fail-modal').hidden) {
+          closeAbFailModal();
+          return;
+        }
         if (!document.getElementById('bactoscan-modal').hidden) {
           closeBactoDriverModal();
           return;

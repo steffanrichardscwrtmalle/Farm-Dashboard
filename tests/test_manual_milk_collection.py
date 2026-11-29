@@ -926,3 +926,96 @@ def test_get_manual_day_suggests_gad_samples_by_volume() -> None:
     }
     assert by_volume[12000] == "2001"
     assert by_volume[8000] == "2002"
+
+
+def test_antibiotic_fail_rows_expose_date_volume_sample() -> None:
+    """Collections drill-down reads date, volume, and sample from fail rows."""
+    from pathlib import Path
+
+    from app.models import NmlMilkResult
+    from app.services.haulier_collections import list_collections
+
+    template = Path("templates/milk_quality/collections.html").read_text()
+    assert "expand: 'antibiotic'" in template
+    assert 'id="ab-fail-modal"' in template
+    assert 'id="ab-fail-table"' in template
+
+    db = _session()
+    day = dt.date(2026, 11, 10)
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=day,
+            sample_id="701",
+            volume_litres=18500,
+            arrival_time=dt.time(6, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        NmlMilkResult(
+            farm="CM",
+            producer_ref="389000184",
+            sample_date=day,
+            sample_id="701",
+            antibiotic_pass=False,
+        )
+    )
+    db.add(
+        MilkCollection(
+            farm="GAD",
+            collection_date=day,
+            sample_id="801",
+            volume_litres=14000,
+            arrival_time=dt.time(7, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        NmlMilkResult(
+            farm="GAD",
+            producer_ref="9131",
+            sample_date=day,
+            sample_id="801",
+            antibiotic_pass=True,
+        )
+    )
+    db.add(
+        NmlMilkResult(
+            farm="CM",
+            producer_ref="389000184",
+            sample_date=day,
+            sample_id="909",
+            antibiotic_pass=False,
+        )
+    )
+    db.commit()
+
+    both = list_collections(db, farms=["CM", "GAD"], date_from=day, date_to=day)
+    fails = [
+        r
+        for r in list(both["rows"]) + list(both["unmatched_nml"])
+        if r.get("antibiotic_pass") is False
+    ]
+    assert both["summary"]["antibiotic_fails"] == 2
+    details = {
+        (
+            r.get("farm"),
+            r.get("collection_date") or r.get("sample_date"),
+            r.get("volume_litres"),
+            r.get("sample_id"),
+        )
+        for r in fails
+    }
+    assert details == {
+        ("CM", "2026-11-10", 18500, "701"),
+        ("CM", "2026-11-10", None, "909"),
+    }
+
+    gad_only = list_collections(db, farms=["GAD"], date_from=day, date_to=day)
+    assert gad_only["summary"]["antibiotic_fails"] == 0
+    assert not [
+        r
+        for r in list(gad_only["rows"]) + list(gad_only["unmatched_nml"])
+        if r.get("antibiotic_pass") is False
+    ]
