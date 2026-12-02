@@ -35,6 +35,18 @@ def test_normalize_cts_etag_pads_short_german_tags() -> None:
     assert normalize_cts_etag("DE1234567890") == "DE1234567890"
 
 
+def test_normalize_cts_etag_pads_short_belgian_tags() -> None:
+    # Official Belgian IDs are BE + 9 digits. Stripping DairyComp/Eurofarm
+    # leading zeros can leave 8 digits (BE19531107); BCMS needs the 9-digit form.
+    assert normalize_cts_etag("BE19531107") == "BE019531107"
+    assert normalize_cts_etag("BE019531107") == "BE019531107"
+    assert normalize_cts_etag("BE000019531107") == "BE019531107"
+    assert normalize_cts_etag("BE 00001953 1107") == "BE019531107"
+    # Already-full 9-digit IDs are unchanged (existing fixture animal).
+    assert normalize_cts_etag("BE214283270") == "BE214283270"
+    assert normalize_cts_etag("BE 00021428 3270") == "BE214283270"
+
+
 def test_parse_holding_animals_xml_from_fixture() -> None:
     root = ET.parse(_FIXTURE).getroot()
     animals = parse_holding_animals_xml(root)

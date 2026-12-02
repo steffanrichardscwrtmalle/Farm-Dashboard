@@ -143,6 +143,24 @@ def test_reg_movs_xml_pads_short_german_etag(_creds) -> None:
 
 
 @patch("app.services.cts_submit_xml.cts_farm_credentials", return_value=_FAKE_CREDS)
+def test_reg_movs_xml_pads_short_belgian_etag(_creds) -> None:
+    rows = [
+        {
+            "id": "sale:CM:BE195:2026-11-20",
+            "movement_type": "sale",
+            "etag": "BE19531107",
+            "event_date": "2026-11-20",
+            "holding": "55/013/0048",
+        }
+    ]
+    xml = build_reg_movs_xml(rows, farm="CM", redact_password=True, request_timestamp=_STAMP)
+    root = ET.fromstring(xml.split("?>", 1)[-1])
+    mov = next(el for el in root.iter() if _local(el.tag) == "Mov")
+    assert mov.attrib["Etg"] == "BE019531107"
+    assert mov.attrib["MType"] == "off"
+
+
+@patch("app.services.cts_submit_xml.cts_farm_credentials", return_value=_FAKE_CREDS)
 def test_build_preview_xml_filenames(_creds) -> None:
     name, xml = build_preview_xml(
         _rows(), farm="CM", kind="births", request_timestamp=_STAMP

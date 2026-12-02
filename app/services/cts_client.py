@@ -54,33 +54,46 @@ class CtsAnimal:
     on_date: dt.date | None
 
 
-def _pad_de_etag(etag: str) -> str:
-    """BCMS expects German tags as DE plus 10 digits.
+# Official national ID lengths after the ISO country letters. DairyComp and the
+# cattle-sales matcher strip leading zeros for remittance matching; BCMS / CTWS
+# still require the full official width (same class of bug as DE362628698).
+_CTS_COUNTRY_DIGIT_LEN = {
+    "DE": 10,  # DE + Bundesland(2) + individual(8)
+    "BE": 9,  # Belgian Sanitel official number is exactly 9 digits
+}
 
-    DairyComp and the sales matcher drop the leading zero (DE362628698). CTS
-    rejects that form and accepts the 10-digit form (DE0362628698).
+
+def _pad_country_etag(etag: str) -> str:
+    """Restore country-specific digit width after leading-zero stripping.
+
+    German example: DE362628698 → DE0362628698 (BCMS rejects the short form).
+    Belgian example: BE19531107 → BE019531107 (official BE IDs are 9 digits;
+    DairyComp BE000019531107 strips to 8 digits without this pad).
     """
-    match = re.fullmatch(r"DE(\d+)", etag)
+    match = re.fullmatch(r"([A-Z]{2})(\d+)", etag)
     if match is None:
         return etag
-    digits = match.group(1)
-    if len(digits) < 10:
-        digits = digits.zfill(10)
-    return f"DE{digits}"
+    country, digits = match.group(1), match.group(2)
+    width = _CTS_COUNTRY_DIGIT_LEN.get(country)
+    if width is None:
+        return etag
+    if len(digits) < width:
+        digits = digits.zfill(width)
+    return f"{country}{digits}"
 
 
 def normalize_cts_etag(value: str | None) -> str:
     """Normalize a CTS / inventory ear tag for set comparison and CTWS send.
 
     Reuses the cattle-sales normalizer so DairyComp zero-padding and spaces match,
-    then pads a short German numeric part back out to 10 digits.
+    then pads short DE/BE numeric parts back out to their official widths.
     """
     from app.services.cattle_sale_pdf import normalize_etag
 
     raw = normalize_etag(value)
     if not raw or raw == "?":
         return ""
-    return _pad_de_etag(raw)
+    return _pad_country_etag(raw)
 
 
 def _parse_holding(holding: str) -> tuple[str, str | None]:
