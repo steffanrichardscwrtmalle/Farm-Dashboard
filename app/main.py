@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from fastapi import Depends, FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -92,6 +92,41 @@ templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
 
 if _STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+
+_MANIFEST_PATH = _STATIC_DIR / "manifest.webmanifest"
+_SERVICE_WORKER_PATH = _STATIC_DIR / "sw.js"
+_FAVICON_PATH = _STATIC_DIR / "icons" / "icon-192.png"
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def pwa_manifest() -> FileResponse:
+    """Root-scoped web app manifest for installability."""
+    return FileResponse(
+        _MANIFEST_PATH,
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/sw.js", include_in_schema=False)
+def pwa_service_worker() -> FileResponse:
+    """Root-scoped service worker (scope=/). Network-first / pass-through."""
+    return FileResponse(
+        _SERVICE_WORKER_PATH,
+        media_type="application/javascript; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "Service-Worker-Allowed": "/",
+        },
+    )
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    if _FAVICON_PATH.exists():
+        return FileResponse(_FAVICON_PATH, media_type="image/png")
+    return Response(status_code=204)
+
 
 app.add_middleware(AuthMiddleware)
 app.add_middleware(
