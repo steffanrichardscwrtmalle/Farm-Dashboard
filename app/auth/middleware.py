@@ -16,6 +16,9 @@ _PUBLIC_PATHS = frozenset({
     "/login",
     "/health",
     "/favicon.ico",
+    # PWA installability assets (must be reachable before login).
+    "/manifest.webmanifest",
+    "/sw.js",
     # OAuth return from Xero — must work even if localhost/127.0.0.1 session differs.
     "/api/xero/oauth/callback",
 })
