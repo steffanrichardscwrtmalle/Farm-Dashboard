@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
+import io
 from typing import Any
 
+from openpyxl import Workbook
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -20,6 +25,17 @@ from app.services.events_common import _fiscal_year_from_date
 from app.services.hp_schedules import _normalize_business, _payment_due_date
 from app.services.rental_agreements import rent_payment_due_date
 from app.services.standing_orders import iter_standing_order_due_dates
+
+XLSX_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+_XLSX_HEADERS = ("Date", "Type", "Business", "Name", "Amount", "Status")
+_SOURCE_LABELS = {
+    "hp": "HP",
+    "rent": "Rent",
+    "standing_order": "Standing order",
+}
 
 
 def _month_start(value: dt.date) -> dt.date:
@@ -37,8 +53,50 @@ def _normalize_month(value: dt.date | str | None, *, today: dt.date) -> dt.date:
     return _month_start(value)
 
 
+def _days_in_month(month: dt.date) -> int:
+    return calendar.monthrange(month.year, month.month)[1]
+
+
+def _normalize_day_range(
+    day_from: int | None,
+    day_to: int | None,
+    *,
+    days_in_month: int,
+) -> tuple[int, int]:
+    start = 1 if day_from is None else int(day_from)
+    end = days_in_month if day_to is None else int(day_to)
+    if start < 1 or start > days_in_month:
+        raise ValueError(f"day_from must be between 1 and {days_in_month}.")
+    if end < 1 or end > days_in_month:
+        raise ValueError(f"day_to must be between 1 and {days_in_month}.")
+    if start > end:
+        raise ValueError("day_from must be less than or equal to day_to.")
+    return start, end
+
+
+def _payment_day(row: dict[str, Any]) -> int:
+    return int(str(row["due_date"])[8:10])
+
+
+def _filter_payments_by_day(
+    payments: list[dict[str, Any]],
+    *,
+    day_from: int,
+    day_to: int,
+) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in payments
+        if day_from <= _payment_day(row) <= day_to
+    ]
+
+
 def _round_money(value: float) -> float:
     return round(value, 2)
+
+
+def _source_label(source: str) -> str:
+    return _SOURCE_LABELS.get(source, source or "")
 
 
 def _is_paid(due_date: dt.date, today: dt.date) -> bool:
@@ -278,11 +336,17 @@ def build_cash_requirements_report(
     *,
     business: str | None = None,
     month: dt.date | str | None = None,
+    day_from: int | None = None,
+    day_to: int | None = None,
     today: dt.date | None = None,
 ) -> dict[str, Any]:
     """Dated HP, standing-order, and rent outflows for a month, plus FY monthly requirement."""
     as_of = today or dt.date.today()
     selected_month = _normalize_month(month, today=as_of)
+    days_in_month = _days_in_month(selected_month)
+    selected_day_from, selected_day_to = _normalize_day_range(
+        day_from, day_to, days_in_month=days_in_month
+    )
     fiscal_year = _fiscal_year_from_date(selected_month)
     months = fiscal_year_months(fiscal_year)
 
@@ -302,9 +366,15 @@ def build_cash_requirements_report(
         )
     )
     selected_iso = selected_month.isoformat()
-    month_payments = [
-        row for row in all_payments if row["due_date"][:7] + "-01" == selected_iso
-    ]
+    month_payments = _filter_payments_by_day(
+        [
+            row
+            for row in all_payments
+            if row["due_date"][:7] + "-01" == selected_iso
+        ],
+        day_from=selected_day_from,
+        day_to=selected_day_to,
+    )
     month_totals = _summarise(month_payments)
     chart_months = _chart_months(
         month_starts=months, payments=all_payments, today=as_of
@@ -316,9 +386,56 @@ def build_cash_requirements_report(
         "business": business_filter,
         "month": selected_iso,
         "month_label": selected_month.strftime("%b-%y"),
+        "days_in_month": days_in_month,
+        "day_from": selected_day_from,
+        "day_to": selected_day_to,
         "payments": month_payments,
         "totals": month_totals,
         "months": chart_months,
         "year_totals": _summarise(all_payments),
         "farm_options": list(HERD_FARM_OPTIONS),
     }
+
+
+def cash_requirements_xlsx_filename(
+    *,
+    month: dt.date,
+    day_from: int,
+    day_to: int,
+    business: str | None = None,
+) -> str:
+    month_key = month.strftime("%Y-%m")
+    day_part = f"days_{day_from:02d}-{day_to:02d}"
+    biz = (business or "all").strip().lower().replace(" ", "_") or "all"
+    return f"cash_requirements_{month_key}_{day_part}_{biz}.xlsx"
+
+
+def build_cash_requirements_xlsx(report: dict[str, Any]) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Cash Requirements"
+    ws.append(list(_XLSX_HEADERS))
+    for row in report.get("payments") or []:
+        ws.append(
+            [
+                row.get("due_label") or row.get("due_date") or "",
+                _source_label(str(row.get("source") or "")),
+                row.get("business") or "",
+                row.get("name") or "",
+                float(row.get("amount") or 0),
+                "Gone out" if row.get("paid") else "Still to go",
+            ]
+        )
+
+    widths = [14, 16, 10, 28, 12, 12]
+    for index, width in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(index)].width = width
+    header_font = Font(bold=True)
+    for cell in ws[1]:
+        cell.font = header_font
+    for row_idx in range(2, ws.max_row + 1):
+        ws.cell(row=row_idx, column=5).number_format = "£#,##0.00"
+
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()

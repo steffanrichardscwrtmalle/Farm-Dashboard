@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
 
 import pytest
+from openpyxl import load_workbook
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Base
-from app.services.cash_requirements import build_cash_requirements_report
+from app.services.cash_requirements import (
+    build_cash_requirements_report,
+    build_cash_requirements_xlsx,
+    cash_requirements_xlsx_filename,
+)
 from app.services.hp_schedules import create_hp_schedule
 from app.services.rental_agreements import create_rental_agreement, save_rental_payments
 
@@ -231,3 +237,76 @@ def test_standing_order_other_frequency_lists_each_due_in_month(db: Session) -> 
     assert rows[1]["paid"] is False
     assert report["totals"]["paid"] == 250
     assert report["totals"]["remaining"] == 750
+
+
+def test_day_range_filters_payments_and_totals(db: Session) -> None:
+    _seed(db)
+    report = build_cash_requirements_report(
+        db,
+        month="2026-08",
+        day_from=1,
+        day_to=10,
+        today=dt.date(2026, 8, 10),
+    )
+    assert report["days_in_month"] == 31
+    assert report["day_from"] == 1
+    assert report["day_to"] == 10
+    assert [row["due_date"] for row in report["payments"]] == [
+        "2026-08-01",
+        "2026-08-05",
+    ]
+    assert report["totals"]["total"] == 2500 + 450
+    assert report["totals"]["paid"] == 2500 + 450
+    assert report["totals"]["remaining"] == 0
+
+
+def test_day_range_caps_to_days_in_month(db: Session) -> None:
+    _seed(db)
+    report = build_cash_requirements_report(
+        db,
+        month="2026-02",
+        today=dt.date(2026, 2, 10),
+    )
+    assert report["days_in_month"] == 28
+    assert report["day_from"] == 1
+    assert report["day_to"] == 28
+
+    with pytest.raises(ValueError, match="day_to"):
+        build_cash_requirements_report(
+            db,
+            month="2026-02",
+            day_from=1,
+            day_to=29,
+            today=dt.date(2026, 2, 10),
+        )
+
+
+def test_export_xlsx_includes_filtered_rows(db: Session) -> None:
+    _seed(db)
+    report = build_cash_requirements_report(
+        db,
+        business="CM",
+        month="2026-08",
+        day_from=1,
+        day_to=10,
+        today=dt.date(2026, 8, 10),
+    )
+    content = build_cash_requirements_xlsx(report)
+    wb = load_workbook(filename=io.BytesIO(content))
+    ws = wb.active
+    rows = list(ws.iter_rows(values_only=True))
+    assert rows[0] == ("Date", "Type", "Business", "Name", "Amount", "Status")
+    assert len(rows) == 2
+    assert rows[1][2] == "CM"
+    assert rows[1][3] == "Home Farm"
+    assert rows[1][4] == 2500
+    assert rows[1][5] == "Gone out"
+    assert (
+        cash_requirements_xlsx_filename(
+            month=dt.date(2026, 8, 1),
+            day_from=1,
+            day_to=10,
+            business="CM",
+        )
+        == "cash_requirements_2026-08_days_01-10_cm.xlsx"
+    )

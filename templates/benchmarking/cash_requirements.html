@@ -225,6 +225,80 @@
     }
     .month-filter-wrap[hidden],
     .payments-range[hidden] { display: none !important; }
+    .day-range-wrap {
+      min-width: 12rem;
+      flex: 1 1 12rem;
+      max-width: 18rem;
+    }
+    .day-range-control {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      min-width: 11rem;
+    }
+    .dual-range {
+      position: relative;
+      height: 1.6rem;
+      margin: 0;
+    }
+    .dual-range input[type="range"] {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      margin: 0;
+      pointer-events: none;
+      appearance: none;
+      background: transparent;
+      height: 1.6rem;
+    }
+    .dual-range input[type="range"]::-webkit-slider-thumb {
+      pointer-events: auto;
+      appearance: none;
+      width: 0.9rem;
+      height: 0.9rem;
+      border-radius: 50%;
+      background: #1e3a5f;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px #1e3a5f;
+      cursor: pointer;
+      position: relative;
+      z-index: 2;
+    }
+    .dual-range input[type="range"]::-moz-range-thumb {
+      pointer-events: auto;
+      width: 0.9rem;
+      height: 0.9rem;
+      border-radius: 50%;
+      background: #1e3a5f;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px #1e3a5f;
+      cursor: pointer;
+      position: relative;
+      z-index: 2;
+    }
+    .dual-range input[type="range"]::-webkit-slider-runnable-track {
+      height: 4px;
+      background: #d1d5db;
+      border-radius: 999px;
+    }
+    .dual-range input[type="range"]::-moz-range-track {
+      height: 4px;
+      background: #d1d5db;
+      border-radius: 999px;
+    }
+    .dual-range input[type="range"].range-max::-webkit-slider-thumb { z-index: 3; }
+    .day-range-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+    .cash-top .export-btn {
+      align-self: end;
+      margin: 0;
+    }
 {% endblock %}
 
 {% block content %}
@@ -247,6 +321,19 @@
       <label class="month-filter-wrap" id="month-filter-wrap">Month
         <input type="month" id="month-filter">
       </label>
+      <label class="month-filter-wrap day-range-wrap" id="day-range-wrap">Day range
+        <div class="day-range-control">
+          <div class="dual-range" id="day-range" aria-label="Day of month range">
+            <input type="range" id="day-from-slider" class="range-min" min="1" max="31" value="1" step="1" aria-label="Start day">
+            <input type="range" id="day-to-slider" class="range-max" min="1" max="31" value="31" step="1" aria-label="End day">
+          </div>
+          <div class="day-range-labels">
+            <span id="day-from-label">1</span>
+            <span id="day-to-label">31</span>
+          </div>
+        </div>
+      </label>
+      <button type="button" class="secondary small month-filter-wrap export-btn" id="export-xlsx-btn">Export XLSX</button>
       <label class="payments-range" id="pay-from-wrap" hidden>From
         <input type="month" id="pay-from">
       </label>
@@ -335,6 +422,7 @@
   <script>
     let cashChart = null;
     let cashData = null;
+    let monthPayments = [];
     let activeSection = 'month';
 
     function money(value) {
@@ -360,6 +448,74 @@
 
     function monthInputValue(iso) {
       return (iso || '').slice(0, 7);
+    }
+
+    function daysInMonthFromValue(monthValue) {
+      const parts = String(monthValue || '').split('-');
+      if (parts.length < 2) return 31;
+      const year = Number(parts[0]);
+      const month = Number(parts[1]);
+      if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return 31;
+      return new Date(year, month, 0).getDate();
+    }
+
+    function paymentDay(row) {
+      return Number(String(row?.due_date || '').slice(8, 10));
+    }
+
+    function dayRangeValues() {
+      const fromEl = document.getElementById('day-from-slider');
+      const toEl = document.getElementById('day-to-slider');
+      return {
+        from: Number(fromEl.value || 1),
+        to: Number(toEl.value || fromEl.max || 31),
+        max: Number(fromEl.max || 31),
+      };
+    }
+
+    function summarisePayments(rows) {
+      return rows.reduce((acc, row) => {
+        const amount = Number(row.amount || 0);
+        acc.total += amount;
+        if (row.paid) acc.paid += amount;
+        else acc.remaining += amount;
+        return acc;
+      }, { total: 0, paid: 0, remaining: 0 });
+    }
+
+    function filteredMonthPayments() {
+      const { from, to } = dayRangeValues();
+      return monthPayments.filter(row => {
+        const day = paymentDay(row);
+        return Number.isFinite(day) && day >= from && day <= to;
+      });
+    }
+
+    function syncDayRangeBounds(data, { reset = false } = {}) {
+      const maxDays = Number(data?.days_in_month) || daysInMonthFromValue(monthInputValue(data?.month));
+      const fromEl = document.getElementById('day-from-slider');
+      const toEl = document.getElementById('day-to-slider');
+      const fromLabel = document.getElementById('day-from-label');
+      const toLabel = document.getElementById('day-to-label');
+      fromEl.min = '1';
+      fromEl.max = String(maxDays);
+      toEl.min = '1';
+      toEl.max = String(maxDays);
+      let from = reset ? 1 : Number(fromEl.value || 1);
+      let to = reset ? maxDays : Number(toEl.value || maxDays);
+      from = Math.min(Math.max(1, from), maxDays);
+      to = Math.min(Math.max(1, to), maxDays);
+      if (from > to) to = from;
+      fromEl.value = String(from);
+      toEl.value = String(to);
+      fromLabel.textContent = String(from);
+      toLabel.textContent = String(to);
+    }
+
+    function updateDayRangeLabels() {
+      const { from, to } = dayRangeValues();
+      document.getElementById('day-from-label').textContent = String(from);
+      document.getElementById('day-to-label').textContent = String(to);
     }
 
     function clippedMonths(data) {
@@ -412,17 +568,22 @@
       const foot = document.getElementById('cash-foot');
       const heading = document.getElementById('list-heading');
       const hint = document.getElementById('list-hint');
-      heading.textContent = `Payments in ${data.month_label}`;
+      const { from, to, max } = dayRangeValues();
+      const rows = filteredMonthPayments();
+      const totals = summarisePayments(rows);
+      const rangeLabel = (from === 1 && to === max)
+        ? data.month_label
+        : `${data.month_label} (days ${from}–${to})`;
+      heading.textContent = `Payments in ${rangeLabel}`;
       hint.textContent = data.today
         ? `As of ${esc(data.today)}. Green has gone out (including due today); orange is still ahead.`
         : '';
-      document.getElementById('sum-total').textContent = money(data.totals?.total);
-      document.getElementById('sum-paid').textContent = money(data.totals?.paid);
-      document.getElementById('sum-remaining').textContent = money(data.totals?.remaining);
+      document.getElementById('sum-total').textContent = money(totals.total);
+      document.getElementById('sum-paid').textContent = money(totals.paid);
+      document.getElementById('sum-remaining').textContent = money(totals.remaining);
 
-      const rows = data.payments || [];
       if (!rows.length) {
-        body.innerHTML = `<tr><td colspan="5" class="empty-state">No HP, standing order, or rent payments this month.</td></tr>`;
+        body.innerHTML = `<tr><td colspan="5" class="empty-state">No HP, standing order, or rent payments in this day range.</td></tr>`;
         foot.innerHTML = '';
         return;
       }
@@ -435,7 +596,7 @@
       </tr>`).join('');
       foot.innerHTML = `<tr>
         <td colspan="4">Total</td>
-        <td class="num">${money(data.totals?.total)}</td>
+        <td class="num">${money(totals.total)}</td>
       </tr>`;
     }
 
@@ -547,7 +708,7 @@
       document.getElementById('section-month').hidden = !onMonth;
       document.getElementById('section-chart').hidden = section !== 'chart';
       document.getElementById('section-table').hidden = section !== 'table';
-      document.getElementById('month-filter-wrap').hidden = !onMonth;
+      document.querySelectorAll('.month-filter-wrap').forEach(el => { el.hidden = !onMonth; });
       document.querySelectorAll('.payments-range').forEach(el => { el.hidden = !onPayments; });
       document.getElementById('cash-intro').hidden = !onMonth;
       if (onPayments) {
@@ -556,7 +717,7 @@
       }
     }
 
-    async function loadCashRequirements({ resetRange = false } = {}) {
+    async function loadCashRequirements({ resetRange = false, resetDayRange = false } = {}) {
       const business = document.getElementById('business-filter').value;
       const month = document.getElementById('month-filter').value;
       const params = new URLSearchParams();
@@ -565,23 +726,56 @@
       const res = await fetch(`/api/benchmarking/cash-requirements?${params.toString()}`);
       if (!res.ok) throw new Error('Could not load cash requirements');
       cashData = await res.json();
+      monthPayments = Array.isArray(cashData.payments) ? cashData.payments.slice() : [];
       if (!document.getElementById('month-filter').value) {
         document.getElementById('month-filter').value = monthInputValue(cashData.month);
       }
+      syncDayRangeBounds(cashData, { reset: resetDayRange });
       renderList(cashData);
       renderPaymentViews({ resetRange });
     }
 
+    function onDayRangeInput(event) {
+      const fromEl = document.getElementById('day-from-slider');
+      const toEl = document.getElementById('day-to-slider');
+      let from = Number(fromEl.value || 1);
+      let to = Number(toEl.value || fromEl.max || 31);
+      if (from > to) {
+        if (event?.target === fromEl) to = from;
+        else from = to;
+        fromEl.value = String(from);
+        toEl.value = String(to);
+      }
+      updateDayRangeLabels();
+      if (cashData) renderList(cashData);
+    }
+
+    function exportVisiblePayments() {
+      if (!cashData) return;
+      const business = document.getElementById('business-filter').value;
+      const month = document.getElementById('month-filter').value || monthInputValue(cashData.month);
+      const { from, to } = dayRangeValues();
+      const params = new URLSearchParams();
+      if (business) params.set('business', business);
+      if (month) params.set('month', `${month}-01`);
+      params.set('day_from', String(from));
+      params.set('day_to', String(to));
+      window.location.href = `/api/benchmarking/cash-requirements/export.xlsx?${params.toString()}`;
+    }
+
     document.getElementById('business-filter').addEventListener('change', () => {
-      loadCashRequirements({ resetRange: true }).catch(() => {
+      loadCashRequirements({ resetRange: true, resetDayRange: true }).catch(() => {
         document.getElementById('list-hint').textContent = 'Could not load cash requirements.';
       });
     });
     document.getElementById('month-filter').addEventListener('change', () => {
-      loadCashRequirements({ resetRange: true }).catch(() => {
+      loadCashRequirements({ resetRange: true, resetDayRange: true }).catch(() => {
         document.getElementById('list-hint').textContent = 'Could not load cash requirements.';
       });
     });
+    document.getElementById('day-from-slider').addEventListener('input', onDayRangeInput);
+    document.getElementById('day-to-slider').addEventListener('input', onDayRangeInput);
+    document.getElementById('export-xlsx-btn').addEventListener('click', exportVisiblePayments);
     document.getElementById('pay-apply-btn').addEventListener('click', () => renderPaymentViews());
     document.getElementById('pay-reset-btn').addEventListener('click', () => renderPaymentViews({ resetRange: true }));
 
@@ -593,7 +787,7 @@
       });
     });
 
-    loadCashRequirements().catch(() => {
+    loadCashRequirements({ resetDayRange: true }).catch(() => {
       document.getElementById('list-hint').textContent = 'Could not load cash requirements.';
     });
   </script>
