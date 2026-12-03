@@ -373,7 +373,7 @@
     gap: 0.5rem;
   }
   .payments-modal-body {
-    width: min(40rem, 100%);
+    width: min(48rem, 100%);
     max-height: min(36rem, 86vh);
     display: flex;
     flex-direction: column;
@@ -405,6 +405,11 @@
     background: #f8fafc;
   }
   .payments-list td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .payments-list td.datetime {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
   .payments-list td.actions { text-align: right; white-space: nowrap; }
   .payments-list tr:last-child td { border-bottom: 0; }
   .payments-empty {
@@ -818,6 +823,7 @@
       try {
         const parsed = JSON.parse(localStorage.getItem(PAID_KEY) || "{}");
         const byView = {};
+        let needsPersist = false;
         Object.entries(parsed.byView || {}).forEach(([view, bucket]) => {
           if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) return;
           const id = canonicalViewId(view);
@@ -826,9 +832,25 @@
             const n = Number(value);
             if (Number.isFinite(n) && n >= 0.005) paid[key] = roundMoney(n);
           });
+          const rawAtById = new Map();
+          (Array.isArray(bucket.entries) ? bucket.entries : []).forEach((entry) => {
+            if (!entry || typeof entry !== "object") return;
+            const entryId = String(entry.id || "");
+            if (entryId) rawAtById.set(entryId, Number(entry.at) || 0);
+          });
+          const normalized = normalizePaymentEntries(bucket.entries, paid);
+          // Persist recovered timestamps when older entries lacked `at`.
+          if (
+            normalized.some((entry) => {
+              const hadAt = (rawAtById.get(entry.id) || 0) > 0;
+              return Number(entry.at) > 0 && !hadAt;
+            })
+          ) {
+            needsPersist = true;
+          }
           const entries = [
             ...(byView[id]?.entries || []),
-            ...normalizePaymentEntries(bucket.entries, paid),
+            ...normalized,
           ];
           byView[id] = {
             lastSyncedAt: String(bucket.lastSyncedAt || byView[id]?.lastSyncedAt || ""),
@@ -837,10 +859,47 @@
           };
         });
         Object.values(byView).forEach((bucket) => rebuildPaidFromEntries(bucket));
-        return { byView };
+        const state = { byView };
+        if (needsPersist) {
+          try {
+            localStorage.setItem(PAID_KEY, JSON.stringify(state));
+          } catch (_) {
+            /* private mode / blocked storage */
+          }
+        }
+        return state;
       } catch (_) {
         return { byView: {} };
       }
+    }
+
+    function paymentAtFromId(id) {
+      const prefix = String(id || "").split("-")[0];
+      if (!prefix || prefix === "migrated" || prefix === "entry") return 0;
+      const parsed = Number.parseInt(prefix, 36);
+      // Reject values outside a plausible browser Date.now() range (2015–2100).
+      if (!Number.isFinite(parsed) || parsed < 1420070400000 || parsed > 4102444800000) return 0;
+      return parsed;
+    }
+
+    function resolvePaymentAt(entry) {
+      const stored = Number(entry?.at);
+      if (Number.isFinite(stored) && stored > 0) return stored;
+      return paymentAtFromId(entry?.id) || 0;
+    }
+
+    function formatPaymentAt(at) {
+      const ms = Number(at);
+      if (!(ms > 0)) return "—";
+      const date = new Date(ms);
+      if (Number.isNaN(date.getTime())) return "—";
+      return date.toLocaleString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
     }
 
     function normalizePaymentEntries(rawEntries, paid) {
@@ -852,13 +911,14 @@
             const contact = String(entry.contact || "");
             const monthKey = String(entry.monthKey || "");
             if (!contact || !monthKey) return null;
+            const id = String(entry.id || `entry-${index}-${contact}-${monthKey}`);
             return {
-              id: String(entry.id || `entry-${index}-${contact}-${monthKey}`),
+              id,
               contact,
               monthKey,
               amount,
               kind: entry.kind === "full" || entry.kind === "part" ? entry.kind : "",
-              at: Number(entry.at) || 0,
+              at: resolvePaymentAt({ ...entry, id }),
             };
           }).filter(Boolean)
         : [];
@@ -1073,7 +1133,12 @@
     function renderPaymentsList() {
       const wrap = document.getElementById("payments-list-wrap");
       const totalEl = document.getElementById("payments-total");
-      const entries = [...localPaymentEntries()].sort((a, b) => (b.at || 0) - (a.at || 0));
+      // Newest recorded payment first (not Period ascending).
+      const entries = [...localPaymentEntries()].sort((a, b) => {
+        const byAt = resolvePaymentAt(b) - resolvePaymentAt(a);
+        if (byAt) return byAt;
+        return String(b.id || "").localeCompare(String(a.id || ""));
+      });
       const total = entries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
       totalEl.textContent = entries.length
         ? `Total paid locally ${formatMoney(total)}`
@@ -1089,6 +1154,7 @@
               <th>Contact</th>
               <th>Period</th>
               <th>Type</th>
+              <th>Date / time</th>
               <th class="num">Amount</th>
               <th></th>
             </tr>
@@ -1099,6 +1165,7 @@
                 <td>${esc(entry.contact)}</td>
                 <td>${esc(monthLabelFor(entry.monthKey))}</td>
                 <td>${esc(paymentKindLabel(entry.kind))}</td>
+                <td class="datetime">${esc(formatPaymentAt(resolvePaymentAt(entry)))}</td>
                 <td class="num">${formatMoney(entry.amount)}</td>
                 <td class="actions"><button type="button" class="small secondary" data-remove-payment="${esc(entry.id)}">Remove</button></td>
               </tr>
