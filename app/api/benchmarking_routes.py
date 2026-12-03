@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -37,7 +37,12 @@ from app.services.benchmarking_rations import (
     save_ingredient_costs,
     update_ingredient,
 )
-from app.services.cash_requirements import build_cash_requirements_report
+from app.services.cash_requirements import (
+    XLSX_CONTENT_TYPE,
+    build_cash_requirements_report,
+    build_cash_requirements_xlsx,
+    cash_requirements_xlsx_filename,
+)
 from app.services.cropping_forecasts import (
     create_crop_type,
     deactivate_crop_type,
@@ -1335,6 +1340,8 @@ def api_deactivate_crop_type(
 def api_cash_requirements(
     business: str | None = Query(None),
     month: dt.date | None = Query(None),
+    day_from: int | None = Query(None, ge=1, le=31),
+    day_to: int | None = Query(None, ge=1, le=31),
     db: Session = Depends(get_db),
     _: User = Depends(require_page(PAGE_BENCHMARKING)),
 ):
@@ -1343,6 +1350,41 @@ def api_cash_requirements(
             db,
             business=business,
             month=month,
+            day_from=day_from,
+            day_to=day_to,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/cash-requirements/export.xlsx")
+def api_cash_requirements_export_xlsx(
+    business: str | None = Query(None),
+    month: dt.date | None = Query(None),
+    day_from: int | None = Query(None, ge=1, le=31),
+    day_to: int | None = Query(None, ge=1, le=31),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_page(PAGE_BENCHMARKING)),
+):
+    try:
+        report = build_cash_requirements_report(
+            db,
+            business=business,
+            month=month,
+            day_from=day_from,
+            day_to=day_to,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    month_date = dt.date.fromisoformat(report["month"])
+    filename = cash_requirements_xlsx_filename(
+        month=month_date,
+        day_from=int(report["day_from"]),
+        day_to=int(report["day_to"]),
+        business=report.get("business"),
+    )
+    return Response(
+        content=build_cash_requirements_xlsx(report),
+        media_type=XLSX_CONTENT_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
