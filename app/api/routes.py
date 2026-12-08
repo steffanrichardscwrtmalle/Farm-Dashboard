@@ -120,6 +120,7 @@ def api_product_price_by_month(
     category: str | None = None,
     recent_only: bool = False,
     include_credit: bool = True,
+    search: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_page(PAGE_WYNNSTAY)),
 ):
@@ -132,6 +133,7 @@ def api_product_price_by_month(
             category=category.strip() if category else None,
             recent_only=recent_only,
             include_credit=include_credit,
+            search=search.strip() if search else None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

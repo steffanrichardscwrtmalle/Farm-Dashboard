@@ -15,6 +15,7 @@ def get_product_price_by_month(
     category: str | None = None,
     recent_only: bool = False,
     include_credit: bool = True,
+    search: str | None = None,
 ) -> dict:
     return get_product_month_matrix(
         db,
@@ -23,6 +24,7 @@ def get_product_price_by_month(
         category=category,
         recent_only=recent_only,
         include_credit=include_credit,
+        search=search,
         value_field="avg_price",
         values_key="prices",
     )

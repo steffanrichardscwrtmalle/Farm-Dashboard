@@ -235,12 +235,14 @@ def get_product_month_matrix(
     category: str | None = None,
     recent_only: bool = False,
     include_credit: bool = True,
+    search: str | None = None,
     value_field: ValueField,
     values_key: str,
 ) -> dict[str, Any]:
     start, end = month_range_bounds(from_month, to_month)
     month_cols = _month_columns(from_month, to_month)
     month_values = [col["value"] for col in month_cols]
+    search_term = (search or "").strip()
 
     query = (
         select(InvoiceLine)
@@ -254,6 +256,16 @@ def get_product_month_matrix(
     if not include_credit:
         query = query.where(
             or_(InvoiceLine.goods_value.is_(None), InvoiceLine.goods_value >= 0)
+        )
+    if search_term:
+        like = f"%{search_term}%"
+        query = query.where(
+            or_(
+                InvoiceLine.product_description.ilike(like),
+                InvoiceLine.product_code.ilike(like),
+                InvoiceLine.category.ilike(like),
+                InvoiceLine.farm_description.ilike(like),
+            )
         )
 
     order = (
@@ -324,6 +336,7 @@ def get_product_month_matrix(
         "category": category or "",
         "recent_only": recent_only,
         "include_credit": include_credit,
+        "search": search_term,
         "period_label": period_label,
         "group_by_category": group_by_category,
         "months": month_cols,

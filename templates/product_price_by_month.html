@@ -23,6 +23,11 @@
     }
     .toolbar label { margin: 0; display: inline-flex; align-items: center; gap: 0.5rem; }
     .toolbar select { min-width: 120px; margin: 0; }
+    .toolbar input[type="search"] {
+      min-width: 14rem;
+      margin: 0;
+      padding: 0.4rem 0.65rem;
+    }
     .range-presets {
       display: flex;
       align-items: center;
@@ -180,6 +185,10 @@
             Category
             <select id="filter-category"><option value="">All categories</option></select>
           </label>
+          <label>
+            Search
+            <input type="search" id="filter-search" placeholder="Product, category, farm…" autocomplete="off">
+          </label>
           <label style="margin:0;font-weight:500">
             <input type="checkbox" id="recent-only" checked> Recent items only
           </label>
@@ -240,6 +249,7 @@
     let collapsed = new Set();
     let treeRows = [];
     let expandDepth = 0;
+    let searchTimer = null;
 
     function latestMonthValue() {
       return monthOptions.length ? monthOptions[monthOptions.length - 1].value : "";
@@ -436,8 +446,12 @@
       const colCount = 1 + monthColumns.length;
 
       if (!treeRows.length) {
-        tbody.innerHTML = `<tr><td colspan="${colCount}" class="muted">No data for these filters.</td></tr>`;
+        const emptyMsg = (data.search || "").trim()
+          ? "No products match this search."
+          : "No data for these filters.";
+        tbody.innerHTML = `<tr><td colspan="${colCount}" class="muted">${emptyMsg}</td></tr>`;
         document.getElementById("period-label").textContent = "";
+        updatePrintHeaders(data);
         return;
       }
 
@@ -486,6 +500,8 @@
     function updatePrintHeaders(data) {
       const parts = [];
       if (data.category) parts.push(`Category: ${data.category}`);
+      const search = (data.search || "").trim();
+      if (search) parts.push(`Search: ${search}`);
       if (data.recent_only) parts.push("Recent farms only");
       parts.push(document.getElementById("include-credit").checked
         ? "Credit items included"
@@ -599,6 +615,8 @@
       const params = new URLSearchParams({ from_month: fromMonth, to_month: toMonth });
       const category = document.getElementById("filter-category").value;
       if (category) params.set("category", category);
+      const search = document.getElementById("filter-search").value.trim();
+      if (search) params.set("search", search);
       if (document.getElementById("recent-only").checked) {
         params.set("recent_only", "true");
       }
@@ -614,6 +632,11 @@
         return;
       }
       renderTable(data, preserveState ? { preserveState: true, savedCollapsed } : null);
+      // When searching, open the tree so matching products are visible.
+      if (search && treeRows.length) {
+        expandDepth = maxExpandDepth();
+        applyExpandDepth();
+      }
     }
 
     document.getElementById("apply-range").addEventListener("click", () => {
@@ -637,6 +660,20 @@
 
     document.getElementById("recent-only").addEventListener("change", () => {
       loadPriceTable({ preserveExpandLevel: true });
+    });
+
+    document.getElementById("filter-search").addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        loadPriceTable({ preserveExpandLevel: !document.getElementById("filter-search").value.trim() });
+      }, 250);
+    });
+
+    document.getElementById("filter-search").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      clearTimeout(searchTimer);
+      loadPriceTable({ preserveExpandLevel: !document.getElementById("filter-search").value.trim() });
     });
 
     document.getElementById("from-month").addEventListener("change", () => {
