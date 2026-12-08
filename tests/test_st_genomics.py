@@ -9,6 +9,8 @@ import pytest
 from app.services import graph_onedrive
 from app.services.st_genomics import (
     StGenomicsError,
+    login_error_from_url,
+    looks_like_mfa_challenge,
     safe_workbook_name,
     workbook_from_export_payload,
 )
@@ -37,6 +39,20 @@ def test_safe_workbook_name_strips_path_and_illegal_characters() -> None:
 def test_workbook_payload_rejects_a_failed_export() -> None:
     with pytest.raises(StGenomicsError):
         workbook_from_export_payload({"success": False, "resultData": {}})
+
+
+def test_login_error_from_url_reads_st_error_message() -> None:
+    url = (
+        "https://strategy.stgen.com/authentication/login"
+        "?ErrorMessage=Invalid%20User%20or%20Password"
+    )
+    assert login_error_from_url(url) == "Invalid User or Password"
+    assert login_error_from_url("https://strategy.stgen.com/herd-list") is None
+
+
+def test_looks_like_mfa_challenge_detects_common_prompts() -> None:
+    assert looks_like_mfa_challenge("Enter your authenticator verification code")
+    assert not looks_like_mfa_challenge("Invalid User or Password")
 
 
 def test_large_onedrive_upload_uses_a_session(monkeypatch) -> None:
