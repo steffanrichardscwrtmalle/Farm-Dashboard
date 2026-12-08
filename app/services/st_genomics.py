@@ -12,6 +12,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
@@ -25,6 +26,15 @@ _EXPORT_BODY_PATH = Path(__file__).with_name("st_gbr_females_export.json")
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+_MFA_HINTS = (
+    "two-factor",
+    "two factor",
+    "multi-factor",
+    "mfa",
+    "one-time",
+    "verification code",
+    "authenticator",
 )
 
 
@@ -51,6 +61,21 @@ def safe_workbook_name(name: str) -> str:
     if not cleaned.lower().endswith(".xlsx"):
         raise StGenomicsError(f"ST export file name is not an Excel workbook: {name!r}")
     return cleaned
+
+
+def login_error_from_url(url: str) -> str | None:
+    """Return the ST login ErrorMessage query value when present."""
+    values = parse_qs(urlparse(url).query).get("ErrorMessage") or []
+    if not values:
+        return None
+    message = unquote(str(values[0])).strip()
+    return message or None
+
+
+def looks_like_mfa_challenge(text: str) -> bool:
+    """Heuristic for an MFA / verification step after password submit."""
+    lowered = text.lower()
+    return any(hint in lowered for hint in _MFA_HINTS)
 
 
 def workbook_from_export_payload(payload: dict[str, Any]) -> tuple[str, bytes]:
@@ -120,22 +145,24 @@ def _login_cookies() -> str:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
-            context = browser.new_context(user_agent=_USER_AGENT)
+            # Tall enough that the cookie banner does not cover LOGIN.
+            context = browser.new_context(
+                user_agent=_USER_AGENT,
+                viewport={"width": 1280, "height": 900},
+            )
             page = context.new_page()
             page.goto(f"{ST_BASE}/", wait_until="domcontentloaded", timeout=60_000)
             page.locator("#Email").wait_for(timeout=60_000)
-            accept = page.get_by_role("button", name="Accept")
+            accept = page.locator("button.cookie-consent-btn-primary")
             if accept.count() and accept.first.is_visible():
                 accept.first.click()
             page.locator("#Email").fill(ST_STRATEGY_EMAIL)
             page.locator("#Password").fill(ST_STRATEGY_PASSWORD)
-            page.locator("button[type=submit]").click()
+            page.locator("button.login-submit").click()
             try:
                 page.wait_for_url("**/herd-list**", timeout=60_000)
             except PlaywrightTimeoutError as exc:
-                raise StGenomicsAuthError(
-                    "ST Strategy did not accept the email and password."
-                ) from exc
+                raise StGenomicsAuthError(_login_failure_message(page)) from exc
             pairs = [
                 f"{cookie['name']}={cookie['value']}"
                 for cookie in context.cookies()
@@ -147,3 +174,38 @@ def _login_cookies() -> str:
     if not any(pair.startswith("StrategyPortal=") for pair in pairs):
         raise StGenomicsAuthError("ST Strategy login did not return a session cookie.")
     return "; ".join(pairs)
+
+
+def _login_failure_message(page: Any) -> str:
+    """Build an actionable auth error without including credentials."""
+    url = str(getattr(page, "url", "") or "")
+    path = urlparse(url).path or "/"
+    from_url = login_error_from_url(url)
+    if from_url:
+        return f"ST Strategy login failed: {from_url}"
+
+    alert_text = ""
+    try:
+        alert = page.locator(".rz-alert-message")
+        if alert.count():
+            alert_text = (alert.first.inner_text() or "").strip()
+    except Exception:  # noqa: BLE001 - best-effort page scrape for diagnostics
+        alert_text = ""
+    if alert_text:
+        return f"ST Strategy login failed: {alert_text}"
+
+    body_text = ""
+    try:
+        body_text = (page.locator("body").inner_text(timeout=2_000) or "").strip()
+    except Exception:  # noqa: BLE001 - best-effort page scrape for diagnostics
+        body_text = ""
+    if looks_like_mfa_challenge(f"{url}\n{body_text}"):
+        return (
+            "ST Strategy login appears to require multi-factor authentication; "
+            "headless cron login cannot complete MFA."
+        )
+
+    return (
+        "ST Strategy did not accept the email and password "
+        f"(stayed on {path})."
+    )
