@@ -24,7 +24,12 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import HERD_FARM_OPTIONS, CropType, CroppingForecastLine
+from app.models import (
+    HERD_FARM_OPTIONS,
+    CropType,
+    CroppingCostMonthAllocation,
+    CroppingForecastLine,
+)
 from app.services.farm_schedule import FARM_LABELS
 
 # (name, is_perennial). Grazing is the only perennial in the starter list.
@@ -54,6 +59,15 @@ _COST_FIELDS: tuple[str, ...] = (
     "sundries",
     "harvest",
 )
+COST_CATEGORIES: frozenset[str] = frozenset(_COST_FIELDS)
+
+_CATEGORY_LABELS: dict[str, str] = {
+    "chemical": "Chemical £",
+    "fertiliser": "Fertiliser £",
+    "seed": "Seed £",
+    "sundries": "Sundries £",
+    "harvest": "Harvest £",
+}
 
 
 def budget_sources() -> list[dict[str, str]]:
@@ -508,6 +522,9 @@ def list_cropping_forecasts(
         "farms": farms,
         "rows": combine_crop_rows(farms),
         "totals": combine_farm_totals(farms),
+        "cost_month_allocations": list_cost_month_allocation_flags(
+            db, fiscal_year=fiscal_year
+        ),
     }
 
 
@@ -532,8 +549,9 @@ def copy_cropping_forecast_year(
 ) -> int:
     """Copy cropping plan rows from one FY into another for every farm.
 
-    Existing target rows for the same farm + crop are left unchanged. Returns
-    the number of new lines created.
+    Existing target rows for the same farm + crop are left unchanged. Also
+    copies month-% allocations when the target farm+category is empty. Returns
+    the number of new crop lines created.
     """
     if int(from_year) == int(to_year):
         return 0
@@ -542,8 +560,6 @@ def copy_cropping_forecast_year(
             CroppingForecastLine.fiscal_year == int(from_year)
         )
     ).all()
-    if not source_lines:
-        return 0
     existing = {
         (line.farm, line.crop_type_id)
         for line in db.scalars(
@@ -568,7 +584,38 @@ def copy_cropping_forecast_year(
         db.add(line)
         existing.add(key)
         created += 1
-    if created:
+
+    source_allocs = db.scalars(
+        select(CroppingCostMonthAllocation).where(
+            CroppingCostMonthAllocation.fiscal_year == int(from_year)
+        )
+    ).all()
+    existing_allocs = {
+        (row.farm, row.category)
+        for row in db.scalars(
+            select(CroppingCostMonthAllocation).where(
+                CroppingCostMonthAllocation.fiscal_year == int(to_year)
+            )
+        ).all()
+    }
+    alloc_created = 0
+    for source in source_allocs:
+        key = (source.farm, source.category)
+        if key in existing_allocs:
+            continue
+        db.add(
+            CroppingCostMonthAllocation(
+                fiscal_year=int(to_year),
+                farm=source.farm,
+                category=source.category,
+                month_percentages=list(source.month_percentages or []),
+                updated_by_user_id=user_id,
+            )
+        )
+        existing_allocs.add(key)
+        alloc_created += 1
+
+    if created or alloc_created:
         db.commit()
     return created
 
@@ -614,6 +661,180 @@ def cropping_cost_totals(
     }
 
 
+def _category(category: str) -> str:
+    key = (category or "").strip().lower()
+    if key not in COST_CATEGORIES:
+        raise ValueError(
+            "Category must be one of: " + ", ".join(_COST_FIELDS)
+        )
+    return key
+
+
+def even_month_percentages(month_count: int = 12) -> list[float]:
+    """Even ÷N split that still sums to 100 (last month takes the remainder)."""
+    if month_count <= 0:
+        return []
+    each = round(100.0 / month_count, 2)
+    values = [each] * (month_count - 1)
+    values.append(round(100.0 - sum(values), 2))
+    return values
+
+
+def normalize_month_percentages(value: Any, *, month_count: int = 12) -> list[float]:
+    """Validate a FY month-% list. Must have one entry per month and sum to 100."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("Month percentages must be a list")
+    if len(value) != month_count:
+        raise ValueError(f"Provide a percentage for each of the {month_count} months")
+    cleaned: list[float] = []
+    for index, raw in enumerate(value, start=1):
+        number = _optional_number(raw, f"Month {index}")
+        if number is None:
+            number = 0.0
+        if number > 100:
+            raise ValueError(f"Month {index} cannot be more than 100%")
+        cleaned.append(round(number, 2))
+    total = round(sum(cleaned), 2)
+    if abs(total - 100.0) > 0.05:
+        raise ValueError(f"Month percentages must add up to 100% (currently {total}%)")
+    return cleaned
+
+
+def _allocation_months_payload(
+    months: list[dt.date],
+    percentages: list[float] | None,
+    *,
+    custom: bool,
+) -> list[dict[str, Any]]:
+    values = (
+        list(percentages)
+        if percentages is not None
+        else even_month_percentages(len(months))
+    )
+    return [
+        {
+            "month": month.isoformat(),
+            "label": month.strftime("%b-%y"),
+            "percent": values[index] if index < len(values) else 0.0,
+        }
+        for index, month in enumerate(months)
+    ]
+
+
+def get_cost_month_allocation(
+    db: Session,
+    *,
+    fiscal_year: int,
+    farm: str,
+    category: str,
+) -> dict[str, Any]:
+    """Return the month-% split for one farm/category, or the even ÷12 default."""
+    from app.services.benchmarking import fiscal_year_months
+
+    farm_code = _farm(farm)
+    cat = _category(category)
+    months = fiscal_year_months(fiscal_year)
+    row = db.scalar(
+        select(CroppingCostMonthAllocation).where(
+            CroppingCostMonthAllocation.fiscal_year == int(fiscal_year),
+            CroppingCostMonthAllocation.farm == farm_code,
+            CroppingCostMonthAllocation.category == cat,
+        )
+    )
+    custom = row is not None
+    percentages = list(row.month_percentages) if row is not None else None
+    return {
+        "fiscal_year": int(fiscal_year),
+        "farm": farm_code,
+        "farm_label": FARM_LABELS[farm_code],
+        "category": cat,
+        "category_label": _CATEGORY_LABELS[cat],
+        "custom": custom,
+        "months": _allocation_months_payload(months, percentages, custom=custom),
+    }
+
+
+def list_cost_month_allocation_flags(
+    db: Session,
+    *,
+    fiscal_year: int,
+) -> dict[str, list[str]]:
+    """Map farm → categories that have a saved custom month-% split."""
+    rows = db.scalars(
+        select(CroppingCostMonthAllocation).where(
+            CroppingCostMonthAllocation.fiscal_year == int(fiscal_year)
+        )
+    ).all()
+    flags: dict[str, list[str]] = {code: [] for code in HERD_FARM_OPTIONS}
+    for row in rows:
+        if row.farm in flags and row.category in COST_CATEGORIES:
+            flags[row.farm].append(row.category)
+    for farm_code in flags:
+        flags[farm_code] = sorted(
+            flags[farm_code], key=lambda item: _COST_FIELDS.index(item)
+        )
+    return flags
+
+
+def save_cost_month_allocation(
+    db: Session,
+    *,
+    fiscal_year: int,
+    farm: str,
+    category: str,
+    percentages: list[Any],
+    user_id: int | None,
+) -> dict[str, Any]:
+    """Persist a custom month-% split for Financial Forecasts fill."""
+    from app.services.benchmarking import fiscal_year_months
+
+    farm_code = _farm(farm)
+    cat = _category(category)
+    months = fiscal_year_months(fiscal_year)
+    cleaned = normalize_month_percentages(percentages, month_count=len(months) or 12)
+    row = db.scalar(
+        select(CroppingCostMonthAllocation).where(
+            CroppingCostMonthAllocation.fiscal_year == int(fiscal_year),
+            CroppingCostMonthAllocation.farm == farm_code,
+            CroppingCostMonthAllocation.category == cat,
+        )
+    )
+    if row is None:
+        row = CroppingCostMonthAllocation(
+            fiscal_year=int(fiscal_year),
+            farm=farm_code,
+            category=cat,
+        )
+        db.add(row)
+    row.month_percentages = cleaned
+    row.updated_by_user_id = user_id
+    db.commit()
+    db.refresh(row)
+    return get_cost_month_allocation(
+        db, fiscal_year=fiscal_year, farm=farm_code, category=cat
+    )
+
+
+def _month_percent_lookup(
+    db: Session,
+    *,
+    fiscal_year: int,
+) -> dict[tuple[str, str], list[float]]:
+    rows = db.scalars(
+        select(CroppingCostMonthAllocation).where(
+            CroppingCostMonthAllocation.fiscal_year == int(fiscal_year)
+        )
+    ).all()
+    lookup: dict[tuple[str, str], list[float]] = {}
+    for row in rows:
+        if row.category not in COST_CATEGORIES:
+            continue
+        values = row.month_percentages or []
+        if isinstance(values, list) and values:
+            lookup[(row.farm, row.category)] = [float(item) for item in values]
+    return lookup
+
+
 def build_cropping_cost_index(
     db: Session,
     *,
@@ -621,29 +842,34 @@ def build_cropping_cost_index(
 ) -> dict[tuple[str, dt.date], dict[str, float]]:
     """Monthly share of annual crop costs keyed by (farm, month).
 
-    Each farm keeps its own plan totals (Cwrt Malle vs Green Acre Dairy). Annual
-    £ figures are spread evenly across the fiscal year's months for Monthly
-    Budget fill. Categories with a £0 annual total are omitted so empty plans
-    do not overwrite mapped cells.
+    Each farm keeps its own plan totals (Cwrt Malle vs Green Acre Dairy). When a
+    custom month-% allocation is saved for a farm/category, that split is used;
+    otherwise annual £ is spread evenly (÷12). Categories with a £0 annual total
+    are omitted so empty plans do not overwrite mapped cells.
     """
     # Lazy import avoids a circular dependency with benchmarking.
     from app.services.benchmarking import fiscal_year_months
 
     months = fiscal_year_months(fiscal_year)
     month_count = len(months) or 12
+    allocations = _month_percent_lookup(db, fiscal_year=fiscal_year)
     index: dict[tuple[str, dt.date], dict[str, float]] = {}
     for farm_code in HERD_FARM_OPTIONS:
         totals = cropping_cost_totals(db, fiscal_year=fiscal_year, farm=farm_code)
-        monthly: dict[str, float] = {}
         for field in _COST_FIELDS:
             annual = float(totals.get(field) or 0.0)
             if annual == 0.0:
                 continue
-            monthly[field] = round(annual / month_count, 2)
-        if not monthly:
-            continue
-        for month in months:
-            index[(farm_code, month)] = dict(monthly)
+            percents = allocations.get((farm_code, field))
+            if percents is None or len(percents) != month_count:
+                share = round(annual / month_count, 2)
+                for month in months:
+                    index.setdefault((farm_code, month), {})[field] = share
+                continue
+            for month, percent in zip(months, percents):
+                index.setdefault((farm_code, month), {})[field] = round(
+                    annual * float(percent) / 100.0, 2
+                )
     return index
 
 

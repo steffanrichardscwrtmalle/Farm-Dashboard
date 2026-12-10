@@ -2477,6 +2477,37 @@ class CroppingForecastLine(Base):
     )
 
 
+class CroppingCostMonthAllocation(Base):
+    """Monthly % split of one farm's annual cropping cost category for a FY.
+
+    Used by Financial Forecasts fill instead of an even ÷12 when present.
+    ``month_percentages`` is ordered April→March to match fiscal_year_months.
+    """
+
+    __tablename__ = "cropping_cost_month_allocations"
+    __table_args__ = (
+        UniqueConstraint(
+            "fiscal_year",
+            "farm",
+            "category",
+            name="uq_cropping_cost_month_allocation",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(Integer, index=True)
+    farm: Mapped[str] = mapped_column(String(8), index=True)
+    # chemical | fertiliser | seed | sundries | harvest
+    category: Mapped[str] = mapped_column(String(32))
+    month_percentages: Mapped[list] = mapped_column(JSON)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )
+    updated_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True
+    )
+
+
 def _str_or_none(value: Any) -> str | None:
     if value is None:
         return None

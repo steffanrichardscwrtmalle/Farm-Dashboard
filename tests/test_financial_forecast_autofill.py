@@ -442,6 +442,81 @@ def test_fill_cropping_costs_per_farm_into_mapped_heading(db: Session) -> None:
     assert april_seed["GAD"] == 150
 
 
+def test_fill_cropping_costs_uses_custom_month_percentages(db: Session) -> None:
+    from app.services.cropping_forecasts import (
+        get_cropping_forecast,
+        save_cost_month_allocation,
+        save_cropping_forecast,
+        seed_crop_types_if_empty,
+    )
+
+    fertiliser = db.scalars(
+        select(FinancialForecastMapping).where(
+            FinancialForecastMapping.heading == "Fertiliser",
+            FinancialForecastMapping.band == "Purchases",
+        )
+    ).first()
+    assert fertiliser is not None
+    update_financial_mapping(
+        db,
+        fertiliser.id,
+        heading=fertiliser.heading,
+        item_type=fertiliser.item_type,
+        band=fertiliser.band,
+        group=fertiliser.group,
+        data_sources=["cropping.fertiliser"],
+    )
+
+    seed_crop_types_if_empty(db)
+    maize = next(
+        row
+        for row in get_cropping_forecast(db, fiscal_year=FISCAL_YEAR, farm="CM")["rows"]
+        if row["name"] == "Maize"
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=FISCAL_YEAR,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 100,
+                "cut_percentages": [100],
+                "fertiliser_cost_per_acre": 24,
+            }
+        ],
+        user_id=None,
+    )
+    # Annual fertiliser 2400. Put 25% in April and 75% in May.
+    percentages = [0.0] * 12
+    percentages[0] = 25.0
+    percentages[1] = 75.0
+    save_cost_month_allocation(
+        db,
+        fiscal_year=FISCAL_YEAR,
+        farm="CM",
+        category="fertiliser",
+        percentages=percentages,
+        user_id=None,
+    )
+
+    fill_financial_forecasts_from_data_sources(
+        db,
+        fiscal_year=FISCAL_YEAR,
+        today=TODAY,
+        source_prefixes=("cropping.",),
+    )
+    forecast = list_financial_forecasts(db, fiscal_year=FISCAL_YEAR)
+    band = forecast["bands"]["Profit & Loss|Purchases"]
+    rows = band["headings"][str(fertiliser.id)]["rows"]
+    april = next(row for row in rows if row["forecast_month"] == "2026-04-01")
+    may = next(row for row in rows if row["forecast_month"] == "2026-05-01")
+    june = next(row for row in rows if row["forecast_month"] == "2026-06-01")
+    assert april["CM"] == 600
+    assert may["CM"] == 1800
+    assert june["CM"] == 0
+
+
 def test_fill_rents_into_mapped_rent_heading(db: Session) -> None:
     from app.services.rental_agreements import create_rental_agreement, save_rental_payments
 
