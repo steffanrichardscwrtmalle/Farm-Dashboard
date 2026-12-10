@@ -336,6 +336,112 @@ def test_fill_hp_schedule_capital_into_mapped_heading(db: Session) -> None:
     assert interest_april["GAD"] is None
 
 
+def test_fill_cropping_costs_per_farm_into_mapped_heading(db: Session) -> None:
+    from app.services.cropping_forecasts import (
+        get_cropping_forecast,
+        save_cropping_forecast,
+        seed_crop_types_if_empty,
+    )
+
+    fertiliser = db.scalars(
+        select(FinancialForecastMapping).where(
+            FinancialForecastMapping.heading == "Fertiliser",
+            FinancialForecastMapping.band == "Purchases",
+        )
+    ).first()
+    seeds = db.scalars(
+        select(FinancialForecastMapping).where(
+            FinancialForecastMapping.heading == "Seeds",
+            FinancialForecastMapping.band == "Purchases",
+        )
+    ).first()
+    assert fertiliser is not None
+    assert seeds is not None
+
+    update_financial_mapping(
+        db,
+        fertiliser.id,
+        heading=fertiliser.heading,
+        item_type=fertiliser.item_type,
+        band=fertiliser.band,
+        group=fertiliser.group,
+        data_sources=["cropping.fertiliser"],
+    )
+    update_financial_mapping(
+        db,
+        seeds.id,
+        heading=seeds.heading,
+        item_type=seeds.item_type,
+        band=seeds.band,
+        group=seeds.group,
+        data_sources=["cropping.seed"],
+    )
+
+    seed_crop_types_if_empty(db)
+    maize = next(
+        row
+        for row in get_cropping_forecast(db, fiscal_year=FISCAL_YEAR, farm="CM")["rows"]
+        if row["name"] == "Maize"
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=FISCAL_YEAR,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 120,
+                "cut_percentages": [100],
+                "fertiliser_cost_per_acre": 20,
+                "seed_cost_per_acre": 30,
+            }
+        ],
+        user_id=None,
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=FISCAL_YEAR,
+        farm="GAD",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 60,
+                "cut_percentages": [100],
+                "fertiliser_cost_per_acre": 20,
+                "seed_cost_per_acre": 30,
+            }
+        ],
+        user_id=None,
+    )
+
+    result = fill_financial_forecasts_from_data_sources(
+        db,
+        fiscal_year=FISCAL_YEAR,
+        today=TODAY,
+        source_prefixes=("cropping.",),
+    )
+    assert result["updated"] > 0
+    assert result["mappings_filled"] >= 2
+
+    forecast = list_financial_forecasts(db, fiscal_year=FISCAL_YEAR)
+    band = forecast["bands"]["Profit & Loss|Purchases"]
+    april_fert = next(
+        row
+        for row in band["headings"][str(fertiliser.id)]["rows"]
+        if row["forecast_month"] == "2026-04-01"
+    )
+    april_seed = next(
+        row
+        for row in band["headings"][str(seeds.id)]["rows"]
+        if row["forecast_month"] == "2026-04-01"
+    )
+    # CM annual fertiliser 2400 / 12 = 200; GAD 1200 / 12 = 100
+    assert april_fert["CM"] == 200
+    assert april_fert["GAD"] == 100
+    assert april_seed["CM"] == 300
+    assert april_seed["GAD"] == 150
+
+
 def test_fill_rents_into_mapped_rent_heading(db: Session) -> None:
     from app.services.rental_agreements import create_rental_agreement, save_rental_payments
 
@@ -482,11 +588,12 @@ def test_all_budget_years_fills_current_and_next(
             hp={},
             rents={},
             stock_valuations={},
+            cropping={},
         )
 
     monkeypatch.setattr(
         "app.services.financial_forecast_autofill.available_fiscal_years",
-        lambda: [2027, 2028],
+        lambda *_args, **_kwargs: [2027, 2028],
     )
     monkeypatch.setattr(
         "app.services.financial_forecast_autofill._build_data_source_context",

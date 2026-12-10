@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models import HERD_FARM_OPTIONS, FinancialForecastLine, FinancialForecastMapping
 from app.services.benchmarking import available_fiscal_years, ration_month_range
+from app.services.cropping_forecasts import build_cropping_cost_index
 from app.services.events_common import _fiscal_year_from_date
 from app.services.feed_purchase_forecasts import build_feed_purchase_forecasts_report
 from app.services.financial_forecasts import (
@@ -42,6 +43,7 @@ class _DataSourceContext:
     hp: dict[tuple[str, dt.date], dict[str, float]]
     rents: dict[tuple[str, dt.date], float]
     stock_valuations: dict[tuple[str, dt.date], float]
+    cropping: dict[tuple[str, dt.date], dict[str, float]]
 
 def _build_milk_index(report: dict[str, Any]) -> dict[tuple[str, dt.date], dict[str, float | None]]:
     index: dict[tuple[str, dt.date], dict[str, float | None]] = {}
@@ -95,6 +97,7 @@ def _build_feed_index(report: dict[str, Any]) -> dict[tuple[str, dt.date], dict[
 _PREFIX_FILL_ORDER: tuple[str, ...] = (
     "hp_schedules",
     "rents",
+    "cropping",
     "stock_sales_purchases",
     "milk_sales",
     "feed_purchases",
@@ -117,6 +120,8 @@ def _needed_source_prefixes(source_keys: list[str] | tuple[str, ...]) -> set[str
             prefixes.add("rents")
         elif key.startswith("stock_valuations."):
             prefixes.add("stock_valuations")
+        elif key.startswith("cropping."):
+            prefixes.add("cropping")
     return prefixes
 
 
@@ -206,6 +211,15 @@ def _build_data_source_context(
             stock_valuations = built
         _release_session_memory(db)
 
+    cropping: dict[tuple[str, dt.date], dict[str, float]] = {}
+    if build_all or "cropping" in need:
+        built = _try_build(
+            lambda: build_cropping_cost_index(db, fiscal_year=fiscal_year)
+        )
+        if built:
+            cropping = built
+        _release_session_memory(db)
+
     return _DataSourceContext(
         milk=milk,
         stock=stock,
@@ -213,6 +227,7 @@ def _build_data_source_context(
         hp=hp,
         rents=rents,
         stock_valuations=stock_valuations,
+        cropping=cropping,
     )
 
 
@@ -271,6 +286,12 @@ def resolve_data_source_value(
         field = source_key.removeprefix("stock_valuations.")
         if field == "monthly_change":
             return ctx.stock_valuations.get((farm, month.replace(day=1)))
+        return None
+
+    if source_key.startswith("cropping."):
+        field = source_key.removeprefix("cropping.")
+        if field in ("chemical", "fertiliser", "seed", "sundries", "harvest"):
+            return ctx.cropping.get((farm, month.replace(day=1)), {}).get(field)
         return None
 
     return None

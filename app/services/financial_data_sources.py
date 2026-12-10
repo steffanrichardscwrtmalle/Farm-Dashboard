@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.benchmarking import BENCHMARK_METRICS
+from app.services.cropping_forecasts import BUDGET_SOURCE_KEYS as CROPPING_BUDGET_SOURCE_KEYS
 from app.services.feed_purchase_forecasts import LINE_ITEM_KEYS
 from app.services.stock_sales_purchases_forecasts import FORECAST_METRICS
 
@@ -95,6 +96,12 @@ def _build_source_registry() -> tuple[list[dict[str, Any]], frozenset[str]]:
                 "Monthly valuation change — total (£)",
             ),
         ],
+    )
+
+    add(
+        "Cropping Forecasts",
+        "cropping",
+        list(CROPPING_BUDGET_SOURCE_KEYS),
     )
 
     return pages, frozenset(keys)
