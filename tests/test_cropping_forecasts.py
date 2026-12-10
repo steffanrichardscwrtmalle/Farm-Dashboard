@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.models import Base
 from app.services.benchmarking import add_forecast_fiscal_year
 from app.services.cropping_forecasts import (
+    combine_farm_totals,
     copy_cropping_forecast_year,
     create_crop_type,
     cropping_cost_totals,
@@ -232,6 +233,87 @@ def test_list_cropping_forecasts_orders_farms_alphabetically(db: Session) -> Non
         "Green Acre Dairy",
     ]
     assert [farm["farm"] for farm in payload["farms"]] == ["CM", "GAD"]
+    assert payload["totals"] == combine_farm_totals(payload["farms"])
+    assert payload["totals"]["acres"] == 0
+    assert payload["totals"]["variable_cost_total"] == 0
+    assert payload["totals"]["average_cuts"] is None
+
+
+def test_list_cropping_forecasts_includes_all_farms_total(db: Session) -> None:
+    seed_crop_types_if_empty(db)
+    forecast = get_cropping_forecast(db, fiscal_year=2027, farm="CM")
+    maize = next(row for row in forecast["rows"] if row["name"] == "Maize")
+    grazing = next(row for row in forecast["rows"] if row["name"] == "Grazing")
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 100,
+                "cut_percentages": [100],
+                "chemical_cost_per_acre": 10,
+                "fertiliser_cost_per_acre": 20,
+                "seed_cost_per_acre": 30,
+                "sundries_cost_per_acre": 4,
+                "harvest_cost_per_acre": 5,
+                "expected_dm_tonnes": 2,
+            }
+        ],
+        user_id=None,
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="GAD",
+        rows=[
+            {
+                "crop_type_id": grazing["crop_type_id"],
+                "acres": 200,
+                "cut_percentages": [100, 50],
+                "chemical_cost_per_acre": 5,
+                "fertiliser_cost_per_acre": 10,
+                "seed_cost_per_acre": 0,
+                "sundries_cost_per_acre": 2,
+                "harvest_cost_per_acre": 8,
+                "expected_dm_tonnes": 3,
+            }
+        ],
+        user_id=None,
+    )
+
+    payload = list_cropping_forecasts(db, fiscal_year=2027)
+    totals = payload["totals"]
+    cm = next(farm for farm in payload["farms"] if farm["farm"] == "CM")
+    gad = next(farm for farm in payload["farms"] if farm["farm"] == "GAD")
+
+    assert totals == combine_farm_totals(payload["farms"])
+    assert totals["acres"] == 300
+    # Weighted cuts: (100×1 + 200×1.5) / 300 = 1.333… → 1.33
+    assert totals["average_cuts"] == 1.33
+    assert totals["dm_total"] == round(
+        cm["totals"]["dm_total"] + gad["totals"]["dm_total"], 3
+    )
+    assert totals["chemical_total"] == round(
+        cm["totals"]["chemical_total"] + gad["totals"]["chemical_total"], 2
+    )
+    assert totals["fertiliser_total"] == round(
+        cm["totals"]["fertiliser_total"] + gad["totals"]["fertiliser_total"], 2
+    )
+    assert totals["seed_total"] == round(
+        cm["totals"]["seed_total"] + gad["totals"]["seed_total"], 2
+    )
+    assert totals["sundries_total"] == round(
+        cm["totals"]["sundries_total"] + gad["totals"]["sundries_total"], 2
+    )
+    assert totals["harvest_total"] == round(
+        cm["totals"]["harvest_total"] + gad["totals"]["harvest_total"], 2
+    )
+    assert totals["variable_cost_total"] == round(
+        cm["totals"]["variable_cost_total"] + gad["totals"]["variable_cost_total"],
+        2,
+    )
 
 
 def test_copy_cropping_forecast_year_inherits_rows(db: Session) -> None:
