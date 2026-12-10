@@ -288,7 +288,7 @@
           <td>${row.cow_id || "—"}</td>
           <td>
             <span class="scr-edit">
-              <input class="scr-input" value="${escAttr(row.scr_tag || "")}" data-key="${escAttr(row.row_key)}" data-farm="${escAttr(row.farm)}" data-cow="${escAttr(row.cow_id)}" data-etag="${escAttr(row.etag)}" aria-label="SCR monitoring tag">
+              <input class="scr-input" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" value="${escAttr(row.scr_tag || "")}" data-key="${escAttr(row.row_key)}" data-farm="${escAttr(row.farm)}" data-cow="${escAttr(row.cow_id)}" data-etag="${escAttr(row.etag)}" aria-label="SCR monitoring tag">
               <button type="button" class="scr-save">Save</button>
               <span class="scr-status"></span>
             </span>
@@ -353,6 +353,12 @@
       if (!btn) return;
       const wrap = btn.closest(".scr-edit");
       saveScrTag(wrap.querySelector(".scr-input"), wrap.querySelector(".scr-status"));
+    });
+    tbody.addEventListener("input", (ev) => {
+      const input = ev.target.closest(".scr-input");
+      if (!input) return;
+      const digits = input.value.replace(/\D/g, "");
+      if (digits !== input.value) input.value = digits;
     });
     tbody.addEventListener("keydown", (ev) => {
       if (ev.key !== "Enter") return;

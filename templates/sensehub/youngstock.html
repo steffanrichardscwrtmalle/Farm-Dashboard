@@ -360,7 +360,7 @@
   <div class="toolbar">
     <label>
       Health index at or below
-      <input id="threshold" type="number" min="0" max="100" step="1" value="{{ default_threshold | default(86) }}">
+      <input id="threshold" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" enterkeyhint="go" value="{{ default_threshold | default(86) }}">
     </label>
     <button type="button" id="apply-btn">Show list</button>
     {% if perms.action('sensehub.import') %}
@@ -777,7 +777,9 @@
     }
 
     async function loadList() {
-      const threshold = thresholdEl.value || String(DEFAULT_THRESHOLD);
+      const parsed = parseInt(thresholdEl.value, 10);
+      const threshold = String(Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : DEFAULT_THRESHOLD);
+      thresholdEl.value = threshold;
       const params = new URLSearchParams({ threshold });
       if (TREATED_WITHIN_DAYS != null) {
         params.set("treated_within_days", String(TREATED_WITHIN_DAYS));
@@ -839,6 +841,10 @@
       window.print();
     });
     applyBtn.addEventListener("click", loadList);
+    thresholdEl.addEventListener("input", () => {
+      const digits = thresholdEl.value.replace(/\D/g, "");
+      if (digits !== thresholdEl.value) thresholdEl.value = digits;
+    });
     thresholdEl.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") loadList();
     });
