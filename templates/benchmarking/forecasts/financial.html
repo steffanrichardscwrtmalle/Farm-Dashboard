@@ -848,12 +848,12 @@
 
 {% block content %}
   <div class="page-tabs" role="tablist">
-    <button type="button" class="page-tab active" data-section="mappings">Heading mappings</button>
-    <button type="button" class="page-tab" data-section="forecasts">Monthly Budget</button>
+    <button type="button" class="page-tab" data-section="mappings">Heading mappings</button>
+    <button type="button" class="page-tab active" data-section="forecasts">Monthly Budget</button>
     <button type="button" class="page-tab" data-section="comparison">Farm Comparison</button>
   </div>
 
-  <div class="section-panel" id="section-mappings">
+  <div class="section-panel" id="section-mappings" hidden>
     <div class="card">
       <h2>Category options</h2>
       <p class="muted">Manage allowed values for item types, bands, groups and headings before creating mappings.</p>
@@ -960,7 +960,7 @@
     </div>
   </div>
 
-  <div class="section-panel" id="section-forecasts" hidden>
+  <div class="section-panel" id="section-forecasts">
     <div class="forecasts-page">
       <div class="grid-toolbar">
         <label>
@@ -2810,18 +2810,39 @@
       });
     }
 
+    const VALID_PAGE_TABS = new Set(['mappings', 'forecasts', 'comparison']);
+    const DEFAULT_PAGE_TAB = 'forecasts';
+
+    function pageTabFromUrl() {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      return VALID_PAGE_TABS.has(tab) ? tab : DEFAULT_PAGE_TAB;
+    }
+
+    function setPageTabInUrl(section) {
+      const url = new URL(window.location.href);
+      if (section === DEFAULT_PAGE_TAB) url.searchParams.delete('tab');
+      else url.searchParams.set('tab', section);
+      history.replaceState(null, '', url);
+    }
+
+    async function activatePageTab(section, { updateUrl = true } = {}) {
+      if (!VALID_PAGE_TABS.has(section)) section = DEFAULT_PAGE_TAB;
+      document.querySelectorAll('.page-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.section === section);
+      });
+      document.getElementById('section-mappings').hidden = section !== 'mappings';
+      document.getElementById('section-forecasts').hidden = section !== 'forecasts';
+      document.getElementById('section-comparison').hidden = section !== 'comparison';
+      if (updateUrl) setPageTabInUrl(section);
+      if (section === 'forecasts' && !forecastData) await loadForecasts();
+      if (section === 'comparison') await loadComparison();
+    }
+
     document.querySelectorAll('.page-tab').forEach(tab => {
       tab.addEventListener('click', async () => {
         if (tab.classList.contains('active')) return;
         if (!(await confirmLeaveTable())) return;
-        document.querySelectorAll('.page-tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        const section = tab.dataset.section;
-        document.getElementById('section-mappings').hidden = section !== 'mappings';
-        document.getElementById('section-forecasts').hidden = section !== 'forecasts';
-        document.getElementById('section-comparison').hidden = section !== 'comparison';
-        if (section === 'forecasts' && !forecastData) loadForecasts();
-        if (section === 'comparison') await loadComparison();
+        await activatePageTab(tab.dataset.section);
       });
     });
 
@@ -3745,6 +3766,7 @@
         });
       }
       try {
+        await activatePageTab(pageTabFromUrl());
         await loadDataSources();
         await loadOptions();
         await loadMappings();
