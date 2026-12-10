@@ -408,7 +408,7 @@ def get_cropping_forecast(
 
 
 def combine_farm_totals(farms: list[dict[str, Any]]) -> dict[str, Any]:
-    """Sum per-farm totals into one non-editable all-farms summary.
+    """Sum per-farm totals into one all-farms footer.
 
     Acres and £/DM totals are added. Average cuts is weighted by each farm's
     acres, matching the per-farm footer rule.
@@ -428,6 +428,45 @@ def combine_farm_totals(farms: list[dict[str, Any]]) -> dict[str, Any]:
         round(weighted_cuts / weighted_acres, 2) if weighted_acres else None
     )
     return totals
+
+
+def combine_crop_rows(farms: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate crop lines across farms into one read-only row per crop.
+
+    Acres and £/DM totals sum. Average cuts is acre-weighted across farms for
+    that crop. Per-acre rates are left off the summary (farms can differ).
+    """
+    by_crop: dict[int, dict[str, Any]] = {}
+    weighted: dict[int, list[float]] = {}
+    for farm in farms:
+        for row in farm.get("rows") or []:
+            crop_id = int(row["crop_type_id"])
+            if crop_id not in by_crop:
+                by_crop[crop_id] = {
+                    "crop_type_id": crop_id,
+                    "name": row["name"],
+                    "is_perennial": bool(row["is_perennial"]),
+                    "sort_order": row["sort_order"],
+                    **_empty_totals(),
+                    "average_cuts": None,
+                }
+                weighted[crop_id] = [0.0, 0.0]
+            target = by_crop[crop_id]
+            _add_totals(target, row)
+            acres = row.get("acres") or 0.0
+            cuts = row.get("average_cuts")
+            if acres and cuts is not None:
+                weighted[crop_id][0] += float(acres) * float(cuts)
+                weighted[crop_id][1] += float(acres)
+    rows = list(by_crop.values())
+    for row in rows:
+        crop_id = int(row["crop_type_id"])
+        weighted_cuts, weighted_acres = weighted[crop_id]
+        row["average_cuts"] = (
+            round(weighted_cuts / weighted_acres, 2) if weighted_acres else None
+        )
+    rows.sort(key=lambda item: (item["sort_order"], str(item["name"]).casefold()))
+    return rows
 
 
 def list_cropping_forecasts(
@@ -452,6 +491,7 @@ def list_cropping_forecasts(
     return {
         "fiscal_year": int(fiscal_year),
         "farms": farms,
+        "rows": combine_crop_rows(farms),
         "totals": combine_farm_totals(farms),
     }
 
