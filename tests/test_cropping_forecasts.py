@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Base
+from app.services.benchmarking import add_forecast_fiscal_year
 from app.services.cropping_forecasts import (
+    copy_cropping_forecast_year,
     create_crop_type,
     cropping_cost_totals,
     deactivate_crop_type,
     future_budget_sources,
     get_cropping_forecast,
     line_costs,
+    list_cropping_forecasts,
     save_cropping_forecast,
     seed_crop_types_if_empty,
     update_crop_type,
@@ -217,3 +222,114 @@ def test_rejects_bad_farm_and_cuts(db: Session) -> None:
             rows=[{"crop_type_id": crop["id"], "cut_percentages": [150]}],
             user_id=None,
         )
+
+
+def test_list_cropping_forecasts_orders_farms_alphabetically(db: Session) -> None:
+    seed_crop_types_if_empty(db)
+    payload = list_cropping_forecasts(db, fiscal_year=2027)
+    assert [farm["farm_label"] for farm in payload["farms"]] == [
+        "Cwrt Malle",
+        "Green Acre Dairy",
+    ]
+    assert [farm["farm"] for farm in payload["farms"]] == ["CM", "GAD"]
+
+
+def test_copy_cropping_forecast_year_inherits_rows(db: Session) -> None:
+    seed_crop_types_if_empty(db)
+    forecast = get_cropping_forecast(db, fiscal_year=2027, farm="CM")
+    maize = next(row for row in forecast["rows"] if row["name"] == "Maize")
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 80,
+                "cut_percentages": [100, 50],
+                "chemical_cost_per_acre": 15,
+                "fertiliser_cost_per_acre": 45,
+                "seed_cost_per_acre": 60,
+                "sundries_cost_per_acre": 4,
+                "harvest_cost_per_acre": 12,
+                "expected_dm_tonnes": 5,
+            }
+        ],
+        user_id=1,
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="GAD",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 40,
+                "cut_percentages": [100],
+                "seed_cost_per_acre": 55,
+            }
+        ],
+        user_id=1,
+    )
+
+    created = copy_cropping_forecast_year(db, from_year=2027, to_year=2028, user_id=2)
+    assert created == 2
+
+    cm_next = get_cropping_forecast(db, fiscal_year=2028, farm="CM")
+    cm_maize = next(row for row in cm_next["rows"] if row["name"] == "Maize")
+    assert cm_maize["acres"] == 80
+    assert cm_maize["cut_percentages"] == [100, 50]
+    assert cm_maize["chemical_cost_per_acre"] == 15
+    assert cm_maize["harvest_cost_per_acre"] == 12
+
+    gad_next = get_cropping_forecast(db, fiscal_year=2028, farm="GAD")
+    gad_maize = next(row for row in gad_next["rows"] if row["name"] == "Maize")
+    assert gad_maize["acres"] == 40
+    assert gad_maize["seed_cost_per_acre"] == 55
+
+    # Existing target rows are left alone on a second copy.
+    save_cropping_forecast(
+        db,
+        fiscal_year=2028,
+        farm="CM",
+        rows=[{"crop_type_id": maize["crop_type_id"], "acres": 99}],
+        user_id=None,
+    )
+    assert copy_cropping_forecast_year(db, from_year=2027, to_year=2028) == 0
+    assert (
+        next(
+            row
+            for row in get_cropping_forecast(db, fiscal_year=2028, farm="CM")["rows"]
+            if row["name"] == "Maize"
+        )["acres"]
+        == 99
+    )
+
+
+def test_add_fiscal_year_copies_cropping_rows(db: Session) -> None:
+    seed_crop_types_if_empty(db)
+    today = dt.date(2026, 12, 10)
+    forecast = get_cropping_forecast(db, fiscal_year=2028, farm="CM")
+    maize = next(row for row in forecast["rows"] if row["name"] == "Maize")
+    save_cropping_forecast(
+        db,
+        fiscal_year=2028,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 120,
+                "seed_cost_per_acre": 70,
+            }
+        ],
+        user_id=None,
+    )
+
+    result = add_forecast_fiscal_year(db, today=today, user_id=9)
+    assert result["created"] is True
+    assert result["fiscal_year"] == 2029
+    assert result["cropping_rows_copied"] == 1
+    copied = get_cropping_forecast(db, fiscal_year=2029, farm="CM")
+    copied_maize = next(row for row in copied["rows"] if row["name"] == "Maize")
+    assert copied_maize["acres"] == 120
+    assert copied_maize["seed_cost_per_acre"] == 70

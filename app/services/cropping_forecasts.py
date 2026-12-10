@@ -358,14 +358,14 @@ def _add_totals(totals: dict[str, float], row: dict[str, Any]) -> None:
     )
 
 
-def get_cropping_forecast(
+def _forecast_for_farm(
     db: Session,
     *,
     fiscal_year: int,
-    farm: str,
+    farm_code: str,
+    crops: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    farm_code = _farm(farm)
-    crops = list_crop_types(db)
+    crop_rows = crops if crops is not None else list_crop_types(db)
     lines = db.scalars(
         select(CroppingForecastLine).where(
             CroppingForecastLine.fiscal_year == fiscal_year,
@@ -373,7 +373,7 @@ def get_cropping_forecast(
         )
     ).all()
     by_crop = {line.crop_type_id: line for line in lines}
-    rows = [_line_payload(crop, by_crop.get(crop["id"])) for crop in crops]
+    rows = [_line_payload(crop, by_crop.get(crop["id"])) for crop in crop_rows]
     totals = _empty_totals()
     weighted_cuts = 0.0
     weighted_acres = 0.0
@@ -392,6 +392,127 @@ def get_cropping_forecast(
         "rows": rows,
         "totals": totals,
     }
+
+
+def get_cropping_forecast(
+    db: Session,
+    *,
+    fiscal_year: int,
+    farm: str,
+) -> dict[str, Any]:
+    return _forecast_for_farm(
+        db,
+        fiscal_year=fiscal_year,
+        farm_code=_farm(farm),
+    )
+
+
+def list_cropping_forecasts(
+    db: Session,
+    *,
+    fiscal_year: int,
+) -> dict[str, Any]:
+    """All farms for one FY, ordered alphabetically by farm label."""
+    crops = list_crop_types(db)
+    farms = sorted(
+        (
+            _forecast_for_farm(
+                db,
+                fiscal_year=fiscal_year,
+                farm_code=farm_code,
+                crops=crops,
+            )
+            for farm_code in HERD_FARM_OPTIONS
+        ),
+        key=lambda item: item["farm_label"].casefold(),
+    )
+    return {
+        "fiscal_year": int(fiscal_year),
+        "farms": farms,
+    }
+
+
+_COPY_FIELDS: tuple[str, ...] = (
+    "acres",
+    "cut_percentages",
+    "expected_dm_tonnes",
+    "chemical_cost_per_acre",
+    "fertiliser_cost_per_acre",
+    "seed_cost_per_acre",
+    "sundries_cost_per_acre",
+    "harvest_cost_per_acre",
+)
+
+
+def copy_cropping_forecast_year(
+    db: Session,
+    *,
+    from_year: int,
+    to_year: int,
+    user_id: int | None = None,
+) -> int:
+    """Copy cropping plan rows from one FY into another for every farm.
+
+    Existing target rows for the same farm + crop are left unchanged. Returns
+    the number of new lines created.
+    """
+    if int(from_year) == int(to_year):
+        return 0
+    source_lines = db.scalars(
+        select(CroppingForecastLine).where(
+            CroppingForecastLine.fiscal_year == int(from_year)
+        )
+    ).all()
+    if not source_lines:
+        return 0
+    existing = {
+        (line.farm, line.crop_type_id)
+        for line in db.scalars(
+            select(CroppingForecastLine).where(
+                CroppingForecastLine.fiscal_year == int(to_year)
+            )
+        ).all()
+    }
+    created = 0
+    for source in source_lines:
+        key = (source.farm, source.crop_type_id)
+        if key in existing:
+            continue
+        line = CroppingForecastLine(
+            fiscal_year=int(to_year),
+            farm=source.farm,
+            crop_type_id=source.crop_type_id,
+            updated_by_user_id=user_id,
+        )
+        for field in _COPY_FIELDS:
+            setattr(line, field, getattr(source, field))
+        db.add(line)
+        existing.add(key)
+        created += 1
+    if created:
+        db.commit()
+    return created
+
+
+def copy_cropping_forecasts_for_new_years(
+    db: Session,
+    *,
+    previous_max: int,
+    new_max: int,
+    user_id: int | None = None,
+) -> int:
+    """When FY options grow, inherit each new year from the year before it."""
+    if new_max <= previous_max:
+        return 0
+    total = 0
+    for year in range(previous_max + 1, new_max + 1):
+        total += copy_cropping_forecast_year(
+            db,
+            from_year=year - 1,
+            to_year=year,
+            user_id=user_id,
+        )
+    return total
 
 
 def cropping_cost_totals(
