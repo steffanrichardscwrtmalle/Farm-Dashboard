@@ -91,7 +91,6 @@
     overflow: auto;
     max-width: 100%;
     width: fit-content;
-    max-height: calc(100vh - 14rem);
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--card);
@@ -464,7 +463,6 @@
     }
     .grid-scroll {
       width: 100%;
-      max-height: calc(100dvh - 8.5rem);
     }
     .aged-table {
       font-size: 0.72rem;
@@ -520,7 +518,7 @@
     </div>
   </div>
   <p class="meta-line" id="meta-line">Loading aged payables…</p>
-  <div class="grid-scroll" id="table-wrap">
+  <div class="grid-scroll" data-page-scroll id="table-wrap">
     <table class="aged-table" id="aged-table" hidden>
       <thead id="aged-head"></thead>
       <tbody id="aged-body"></tbody>

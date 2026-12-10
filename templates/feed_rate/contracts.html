@@ -166,7 +166,6 @@
     }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 16rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -541,7 +540,7 @@
     </div>
     <div id="list-message" class="message"></div>
     <div class="meta-line" id="meta-line">Loading…</div>
-    <div class="table-wrap">
+    <div class="table-wrap" data-page-scroll>
       <table id="contracts-table">
         <thead>
           <tr id="contracts-head">
@@ -577,7 +576,7 @@
     </div>
     <div id="summary-message" class="message"></div>
     <div class="meta-line" id="summary-meta">Loading…</div>
-    <div class="table-wrap">
+    <div class="table-wrap" data-page-scroll>
       <table id="summary-table">
         <thead id="summary-head"></thead>
         <tbody id="summary-body">

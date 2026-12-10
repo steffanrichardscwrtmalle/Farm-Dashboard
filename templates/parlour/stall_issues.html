@@ -54,12 +54,11 @@
     .meta-line { color: var(--muted); font-size: 0.875rem; margin: 0 0 0.75rem; }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 12rem);
       border: 1px solid var(--border);
       border-radius: 8px;
       background: #fff;
     }
-    .content-panel.has-detail .table-wrap { max-height: 38vh; }
+    .content-panel.has-detail .table-wrap[data-page-scroll] { max-height: 38vh !important; overflow-y: auto !important; }
     #stall-issues-table {
       width: max-content;
       min-width: 100%;
@@ -253,7 +252,7 @@
 
   <section class="content-panel">
     <p class="meta-line" id="meta-line">Loading stall issues…</p>
-    <div class="table-wrap" id="table-wrap" hidden>
+    <div class="table-wrap" data-page-scroll id="table-wrap" hidden>
       <table id="stall-issues-table">
         <thead id="table-head"></thead>
         <tbody id="table-body"></tbody>

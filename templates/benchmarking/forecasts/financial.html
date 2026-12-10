@@ -632,7 +632,6 @@
       overflow: auto;
       border: 1px solid var(--border);
       border-radius: 6px;
-      max-height: calc(100vh - 22rem);
     }
     .comparison-table {
       border-collapse: separate;
@@ -971,7 +970,7 @@
         </div>
         {% endif %}
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table>
           <thead>
             <tr>
@@ -1090,7 +1089,7 @@
         </span>
         <span class="muted">Total PPL for each budget row — CM vs GAD</span>
       </div>
-      <div class="comparison-table-wrap">
+      <div class="comparison-table-wrap" data-page-scroll>
         <table class="comparison-table" id="comparison-table">
           <thead id="comparison-table-head"></thead>
           <tbody id="comparison-table-body"></tbody>

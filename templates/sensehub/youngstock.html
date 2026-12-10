@@ -36,7 +36,6 @@
       display: inline-block;
       max-width: 100%;
       overflow: auto;
-      max-height: calc(100vh - 16rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -311,7 +310,7 @@
     @media (max-width: 768px) {
       .col-full { display: none; }
       .col-short { display: inline; }
-      .table-wrap { max-height: calc(100vh - 11rem); width: 100%; }
+      .table-wrap { width: 100%; }
       #health-table th,
       #health-table td {
         padding: 0.28rem 0.28rem;
@@ -378,7 +377,7 @@
     <h2 class="print-title">{{ print_title | default("Youngstock health") }}</h2>
     <p class="print-meta" id="print-meta"></p>
   </div>
-  <div class="table-wrap m-sticky-first">
+  <div class="table-wrap m-sticky-first" data-page-scroll>
     <table id="health-table">
       <thead>
         <tr>

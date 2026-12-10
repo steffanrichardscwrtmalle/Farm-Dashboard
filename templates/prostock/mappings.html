@@ -5,7 +5,6 @@
 {% block extra_styles %}
     .card { margin-bottom: 1rem; }
     input[type="text"], input[type="file"], select { margin-bottom: 0.5rem; }
-    .table-wrap { max-height: 420px; }
     .options-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
     .options-panel h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
     .add-option-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
@@ -65,7 +64,7 @@
     <div class="card">
       <h2>Needs mapping <span class="unknown-warn">(Unknown group or product)</span></h2>
       <p class="muted">Drug names that did not match any keyword. Click Add rule to create one quickly.</p>
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table>
           <thead>
             <tr><th>Drug name</th><th>Lines</th><th>Group</th><th>Product</th><th></th></tr>
@@ -104,7 +103,7 @@
       <div id="rules-message" class="message"></div>
       <datalist id="category-options"></datalist>
       <datalist id="farm-options"></datalist>
-      <div class="table-wrap" style="max-height:520px">
+      <div class="table-wrap" data-page-scroll>
         <table>
           <thead>
             <tr><th>#</th><th>Keyword</th><th>Group</th><th>Product</th><th>Actions</th></tr>

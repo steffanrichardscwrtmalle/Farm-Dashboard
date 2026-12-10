@@ -50,7 +50,6 @@
       border-color: var(--accent);
     }
     .table-wrap {
-      max-height: calc(100vh - 300px);
       overflow: auto;
       width: fit-content;
       max-width: 100%;
@@ -213,7 +212,7 @@
         <div class="print-only print-header" id="print-title">Product Quantities</div>
         <div class="print-only print-subheader" id="print-subtitle"></div>
 
-        <div class="table-wrap">
+        <div class="table-wrap" data-page-scroll>
           <table id="qty-table">
             <thead id="qty-head">
               <tr>

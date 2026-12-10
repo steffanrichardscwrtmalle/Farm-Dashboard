@@ -143,7 +143,7 @@
     .action-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
     .import-scope { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.8rem; color: var(--muted); }
     .import-scope select { margin: 0; padding: 0.25rem 0.4rem; font-size: 0.8rem; }
-    .table-wrap { overflow: auto; max-height: calc(100vh - 14rem); border: 1px solid var(--border); border-radius: 8px; }
+    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
     #coll-table { width: 100%; border-collapse: collapse; }
     #coll-table th, #coll-table td { padding: 0.4rem 0.55rem; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
     #coll-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -584,7 +584,7 @@
         {% endif %}
       </div>
 
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="coll-table">
           <thead>
             <tr>
@@ -618,7 +618,7 @@
 
       <h3 class="section-heading">Unmatched NML samples</h3>
       <p class="unmatched-meta" id="unmatched-meta">Lab results in this date range with no matching collection load.</p>
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="unmatched-table">
           <thead>
             <tr>

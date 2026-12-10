@@ -90,7 +90,6 @@
     .recipient-row input { margin: 0; }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 18rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -182,7 +181,7 @@
       </div>
 
       <div id="print-area">
-        <div class="table-wrap" id="table-wrap">
+        <div class="table-wrap" data-page-scroll id="table-wrap">
           <table id="pedigree-table">
             <thead>
               <tr>
