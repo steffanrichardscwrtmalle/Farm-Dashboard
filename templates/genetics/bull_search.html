@@ -10,7 +10,7 @@
       gap: 1.5rem;
       align-items: start;
     }
-    @media (max-width: 900px) { .page-layout { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .page-layout { grid-template-columns: minmax(0, 1fr); } }
     .sidebar-column {
       display: flex;
       flex-direction: column;
@@ -185,7 +185,6 @@
     .pager span { font-size: 0.8125rem; color: var(--muted); }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 16rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -388,7 +387,7 @@
           </div>
         </form>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="bulls-table">
           <thead>
             <tr id="bulls-head"></tr>

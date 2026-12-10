@@ -54,7 +54,7 @@
     }
     .report-btn.selected { background: #dceaf7; border-color: #5a9fd4; }
     .report-btn .count { font-variant-numeric: tabular-nums; color: var(--muted); }
-    .table-wrap { overflow: auto; max-height: calc(100vh - 16rem); border: 1px solid var(--border); border-radius: 8px; }
+    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
     #sensehub-table { width: 100%; border-collapse: collapse; }
     #sensehub-table th, #sensehub-table td {
       padding: 0.45rem 0.55rem;
@@ -103,7 +103,7 @@
     <div class="content-panel">
       <div class="summary-cards" id="summary-cards"></div>
       <h2 id="report-title">Report</h2>
-      <div class="table-wrap m-sticky-first">
+      <div class="table-wrap m-sticky-first" data-page-scroll>
         <table id="sensehub-table">
           <thead></thead>
           <tbody></tbody>

@@ -526,6 +526,40 @@
     }
     th { background: #eef2f6; position: sticky; top: 0; }
     .table-wrap { overflow: auto; max-height: 520px; border: 1px solid var(--border); border-radius: 6px; }
+    /* Page-scrolling tables: no inner vertical scroll; page-scroll-tables.js pins a copy of the header. */
+    [data-page-scroll] {
+      max-height: none !important;
+      overflow-x: auto !important;
+      overflow-y: hidden !important;
+    }
+    [data-page-scroll].pdf-exporting,
+    .pdf-exporting [data-page-scroll] { overflow: visible !important; }
+    .page-scroll-head {
+      position: fixed;
+      z-index: 30;
+      overflow: hidden;
+      box-shadow: 0 3px 6px -3px rgba(15, 23, 42, 0.35);
+    }
+    .page-scroll-head-inner { box-sizing: content-box; }
+    .page-scroll-head table { margin: 0; }
+    .page-scroll-pseudo { font-size: 0.65em; }
+    .page-scroll-hbar {
+      position: fixed;
+      bottom: 0;
+      z-index: 30;
+      overflow-x: auto;
+      overflow-y: hidden;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+    }
+    .page-scroll-hbar > div { height: 1px; }
+    .page-scroll-head[hidden],
+    .page-scroll-hbar[hidden] { display: none !important; }
+    @media print {
+      .page-scroll-head,
+      .page-scroll-hbar { display: none !important; }
+      [data-page-scroll] { overflow: visible !important; }
+    }
     .badge-yes { color: var(--accent); font-weight: 600; }
     .badge-no { color: var(--muted); }
     .badge-unknown { color: var(--danger); font-weight: 600; }
@@ -1394,6 +1428,7 @@
   </script>
   {% endif %}
   <script src="/static/js/sortable-tables.js"></script>
+  <script src="/static/js/page-scroll-tables.js"></script>
   <script>
   (() => {
     const reloadBtn = document.getElementById("page-reload-btn");

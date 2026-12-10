@@ -44,7 +44,6 @@
     .range-presets button:hover { background: #dde3ea; }
     .range-presets button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
     .table-wrap {
-      max-height: calc(100vh - 320px);
       overflow: auto;
       width: fit-content;
       max-width: 100%;
@@ -151,7 +150,7 @@
         </div>
       </div>
 
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="price-table">
           <thead id="price-head"></thead>
           <tbody id="price-body">

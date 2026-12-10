@@ -108,7 +108,6 @@
     .grid-panel-header h3 { margin: 0; }
     .grid-table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 16rem);
       border: 1px solid var(--border);
     }
     .summary-wrap { max-height: none; }
@@ -446,7 +445,7 @@
       <h3>Rental schedule</h3>
     </div>
     <p class="muted" style="margin:0 0 0.45rem">Press <strong>Edit</strong> on a row to change it. Only one row can be edited at a time. Changes autosave. Blank cells use the same month last year. Drag across month cells to see Count, Sum and Average.</p>
-    <div class="grid-table-wrap">
+    <div class="grid-table-wrap" data-page-scroll>
       <table class="grid-table" id="rents-grid">
         <thead id="rents-grid-head"></thead>
         <tbody id="rents-grid-body"></tbody>
@@ -457,7 +456,7 @@
   <div class="grid-panel">
     <h3>Business totals</h3>
     <p class="muted" style="margin:0 0 0.45rem">Monthly rent sums by business — available to map into Monthly Budget Rent.</p>
-    <div class="grid-table-wrap summary-wrap">
+    <div class="grid-table-wrap summary-wrap" data-page-scroll>
       <table class="grid-table" id="summary-grid">
         <thead id="summary-grid-head"></thead>
         <tbody id="summary-grid-body"></tbody>
@@ -499,7 +498,7 @@
     <div class="grid-panel">
       <h3>Monthly rent payments</h3>
       <p class="chart-meta" id="table-meta">Loading table…</p>
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table class="payment-summary-table" id="payment-summary-table">
           <thead>
             <tr>

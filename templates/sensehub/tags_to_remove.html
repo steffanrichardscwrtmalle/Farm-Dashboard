@@ -15,7 +15,6 @@
       display: inline-block;
       max-width: 100%;
       overflow: auto;
-      max-height: calc(100vh - 14rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -71,7 +70,7 @@
     {% endif %}
   </div>
   <p class="meta-line" id="status-line"></p>
-  <div class="table-wrap {% if perms.action('sensehub.cull') %}m-sticky-pick{% else %}m-sticky-first{% endif %}">
+  <div class="table-wrap {% if perms.action('sensehub.cull') %}m-sticky-pick{% else %}m-sticky-first{% endif %}" data-page-scroll>
     <table id="tags-table">
       <thead>
         <tr>

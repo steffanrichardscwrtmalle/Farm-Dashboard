@@ -347,7 +347,7 @@
     <div id="farm-sections" class="farm-sections"></div>
     <section id="all-farms-total" class="all-farms-total" hidden>
       <h2>All farms</h2>
-      <div class="table-wrap" data-role="all-farms-wrap"></div>
+      <div class="table-wrap" data-role="all-farms-wrap" data-page-scroll></div>
     </section>
   </div>
 
@@ -733,7 +733,7 @@
       farmSectionsEl.innerHTML = farms.map((farm) => {
         return `<section class="farm-block" data-farm="${esc(farm.farm)}">
           <h2>${esc(farm.farm_label)}</h2>
-          <div class="table-wrap">${tableMarkup()}</div>
+          <div class="table-wrap" data-page-scroll>${tableMarkup()}</div>
         </section>`;
       }).join('');
     }

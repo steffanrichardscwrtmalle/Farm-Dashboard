@@ -252,7 +252,7 @@
       display: inline-block; width: 0.85rem; height: 0.18rem; margin-right: 0.4rem;
       border-radius: 2px; vertical-align: middle; background: #111;
     }
-    .table-wrap { overflow: auto; max-height: calc(100vh - 14rem); border: 1px solid var(--border); border-radius: 8px; }
+    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
     #cattle-sales-table { width: 100%; border-collapse: collapse; }
     #cattle-sales-table th, #cattle-sales-table td {
       padding: 0.45rem 0.55rem; text-align: right;
@@ -626,7 +626,7 @@
         </div>
       </div>
 
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="cattle-sales-table">
           <thead>
             <tr>

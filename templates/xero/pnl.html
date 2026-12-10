@@ -86,7 +86,6 @@
     overflow: auto;
     max-width: 100%;
     width: fit-content;
-    max-height: calc(100vh - 14rem);
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--card);
@@ -366,7 +365,7 @@
     </div>
   </div>
   <p class="meta-line" id="meta-line">Loading P&amp;L…</p>
-  <div class="grid-scroll" id="pnl-print-area">
+  <div class="grid-scroll" data-page-scroll id="pnl-print-area">
     <table class="pnl-table" id="pnl-table">
       <thead id="pnl-head"></thead>
       <tbody id="pnl-body"></tbody>

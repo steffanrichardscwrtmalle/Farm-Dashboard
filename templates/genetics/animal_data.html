@@ -62,7 +62,6 @@
     .pager[hidden] { display: none; }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 16rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -141,7 +140,7 @@
         <button type="button" class="secondary small" id="page-next">Next</button>
       </div>
 
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="animal-data-table">
           <thead>
             <tr>

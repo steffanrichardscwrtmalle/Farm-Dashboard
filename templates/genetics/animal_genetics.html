@@ -10,7 +10,7 @@
       gap: 1.5rem;
       align-items: start;
     }
-    @media (max-width: 900px) { .page-layout { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .page-layout { grid-template-columns: minmax(0, 1fr); } }
     .sidebar-column { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
     .filter-panel {
       background: var(--card);
@@ -54,7 +54,6 @@
     .pager[hidden] { display: none; }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 16rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -130,7 +129,7 @@
         <button type="button" class="secondary small" id="page-next">Next</button>
       </div>
 
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="animal-genetics-table">
           <thead>
             <tr>

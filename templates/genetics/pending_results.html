@@ -76,7 +76,6 @@
     .recipient-row input { margin: 0; }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 17rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -153,7 +152,7 @@
         {% endif %}
       </div>
 
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table id="pending-table">
           <thead>
             <tr>

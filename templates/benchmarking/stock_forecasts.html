@@ -68,7 +68,6 @@
     .meta-line.is-loading { font-style: italic; }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 14rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -339,7 +338,7 @@
     <section class="content-panel">
       <p class="meta-line" id="meta-line">Loading stock forecasts…</p>
       <div id="empty-state" class="empty-state" style="display:none;"></div>
-      <div class="table-wrap" id="table-wrap" style="display:none;">
+      <div class="table-wrap" data-page-scroll id="table-wrap" style="display:none;">
         <table id="forecasts-table">
           <thead id="table-head"></thead>
           <tbody id="table-body"></tbody>
@@ -351,7 +350,7 @@
         <h2>Valuations Forecast</h2>
         <p class="valuations-note" id="valuations-note">Loading valuations forecast…</p>
         <div id="valuations-empty" class="empty-state" style="display:none;"></div>
-        <div class="table-wrap" id="valuations-wrap" style="display:none;">
+        <div class="table-wrap" data-page-scroll id="valuations-wrap" style="display:none;">
           <table id="valuations-forecasts-table">
             <thead>
               <tr class="group-row">
@@ -393,7 +392,7 @@
         <h2>Valuation Change Forecast</h2>
         <p class="valuations-note">Monthly change in valuation (closing − opening) by farm and category.</p>
         <div id="valuation-change-empty" class="empty-state" style="display:none;"></div>
-        <div class="table-wrap" id="valuation-change-wrap" style="display:none;">
+        <div class="table-wrap" data-page-scroll id="valuation-change-wrap" style="display:none;">
           <table id="valuation-change-table">
             <thead id="valuation-change-head"></thead>
             <tbody id="valuation-change-body"></tbody>

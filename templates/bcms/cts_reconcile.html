@@ -94,7 +94,6 @@
     }
     .table-wrap {
       overflow: auto;
-      max-height: min(40vh, 28rem);
       border: 1px solid var(--border);
       border-radius: 8px;
       background: #fff;
@@ -201,7 +200,7 @@
       <div class="search-row">
         <input type="search" id="search-cts-only" placeholder="Search ear tag…" autocomplete="off">
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table class="cts-table">
           <thead>
             <tr id="cts-only-head">
@@ -229,7 +228,7 @@
       <div class="search-row">
         <input type="search" id="search-inv-only" placeholder="Search ear tag or cow ID…" autocomplete="off">
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" data-page-scroll>
         <table class="cts-table">
           <thead>
             <tr id="inv-only-head">

@@ -244,7 +244,6 @@
     }
     .table-wrap {
       overflow: auto;
-      max-height: calc(100vh - 16rem);
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -352,7 +351,7 @@
       </div>
 
       <div id="empty-state" class="empty-state" style="display:none;"></div>
-      <div class="table-wrap" id="table-wrap" style="display:none;">
+      <div class="table-wrap" data-page-scroll id="table-wrap" style="display:none;">
         <table id="sales-payments-table">
           <thead id="table-head"></thead>
           <tbody id="table-body"></tbody>

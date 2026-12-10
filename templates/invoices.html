@@ -40,7 +40,7 @@
       border-color: var(--accent);
     }
     .period-label { color: var(--muted); font-size: 0.875rem; }
-    .table-wrap { max-height: calc(100vh - 300px); overflow: auto; position: relative; }
+    .table-wrap { overflow: auto; position: relative; }
     .row-count { color: var(--muted); font-size: 0.875rem; }
     th.col-header { padding: 0; vertical-align: bottom; }
     .th-inner {
@@ -181,7 +181,7 @@
         <span class="period-label" id="period-label"></span>
       </div>
 
-      <div class="table-wrap" id="table-wrap">
+      <div class="table-wrap" data-page-scroll id="table-wrap">
         <table id="invoice-table">
           <thead>
             <tr id="header-row"></tr>
