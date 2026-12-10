@@ -48,6 +48,7 @@ from app.services.cropping_forecasts import (
     create_crop_type,
     deactivate_crop_type,
     get_cropping_forecast,
+    list_cropping_forecasts,
     save_cropping_forecast,
     update_crop_type,
 )
@@ -369,10 +370,10 @@ def api_list_fiscal_years(
 def api_add_fiscal_year(
     body: AddFiscalYearBody,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
-        return add_forecast_fiscal_year(db, body.fiscal_year)
+        return add_forecast_fiscal_year(db, body.fiscal_year, user_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1282,12 +1283,14 @@ class SaveCroppingForecastBody(BaseModel):
 @router.get("/cropping/forecasts")
 def api_get_cropping_forecast(
     fiscal_year: int = Query(...),
-    farm: str = Query(...),
+    farm: str | None = Query(None),
     db: Session = Depends(get_db),
     _: User = Depends(require_page(PAGE_BENCHMARKING)),
 ):
     try:
-        return get_cropping_forecast(db, fiscal_year=fiscal_year, farm=farm)
+        if farm:
+            return get_cropping_forecast(db, fiscal_year=fiscal_year, farm=farm)
+        return list_cropping_forecasts(db, fiscal_year=fiscal_year)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

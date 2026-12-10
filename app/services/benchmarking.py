@@ -228,11 +228,13 @@ def add_forecast_fiscal_year(
     year: int | None = None,
     *,
     today: dt.date | None = None,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     """Extend the forecast FY list through ``year``, or the next year after the max.
 
     Returns the added/selected year and the full options list. Idempotent when
-    the requested year is already available.
+    the requested year is already available. Newly added years inherit cropping
+    forecast rows from the previous year.
     """
     reference = today or dt.date.today()
     current = _fiscal_year_from_date(reference)
@@ -251,11 +253,21 @@ def add_forecast_fiscal_year(
             "created": False,
         }
     _write_stored_fiscal_year_max(db, target)
+    # Lazy import avoids a circular dependency with cropping_forecasts.
+    from app.services.cropping_forecasts import copy_cropping_forecasts_for_new_years
+
+    copied = copy_cropping_forecasts_for_new_years(
+        db,
+        previous_max=current_max,
+        new_max=target,
+        user_id=user_id,
+    )
     options = available_fiscal_years(db, today=reference)
     return {
         "fiscal_year": target,
         "fiscal_year_options": options,
         "created": True,
+        "cropping_rows_copied": copied,
     }
 
 
