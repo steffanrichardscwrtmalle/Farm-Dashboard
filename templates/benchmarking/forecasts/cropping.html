@@ -236,6 +236,9 @@
           {% endfor %}
         </select>
       </label>
+      {% if can_edit %}
+      <button type="button" class="small" id="add-fiscal-year-btn" hidden>Add year</button>
+      {% endif %}
       <label>Farm
         <select id="farm-select">
           <option value="CM">Cwrt Malle</option>
@@ -327,6 +330,7 @@
     </div>
   </div>
 
+  <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
     const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
     const yearSelect = document.getElementById('fiscal-year-select');
@@ -594,6 +598,34 @@
       sessionStorage.setItem('cropping-forecast-farm', context.farm);
       load();
     });
+
+    if (CAN_EDIT) {
+      const addYearBtn = document.getElementById('add-fiscal-year-btn');
+      window.ForecastFiscalYears?.syncAddYearButton(
+        addYearBtn,
+        [...yearSelect.options].map((opt) => opt.value)
+      );
+      addYearBtn?.addEventListener('click', async () => {
+        await flushSave();
+        addYearBtn.disabled = true;
+        try {
+          await window.ForecastFiscalYears.addYear({
+            button: addYearBtn,
+            includeAny: false,
+            labelPrefix: '',
+            onAdded: async (data) => {
+              context.fiscalYear = String(data.fiscal_year);
+              sessionStorage.setItem('cropping-forecast-year', context.fiscalYear);
+              await load();
+            },
+          });
+        } catch (err) {
+          setStatus(err.message || 'Failed to add year', 'err');
+        } finally {
+          addYearBtn.disabled = false;
+        }
+      });
+    }
 
     bodyEl.addEventListener('input', (event) => {
       if (!CAN_EDIT) return;

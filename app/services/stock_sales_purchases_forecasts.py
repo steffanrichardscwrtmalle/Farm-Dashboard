@@ -140,7 +140,7 @@ def build_stock_sales_purchases_forecasts_report(
 
     return {
         "fiscal_year": fiscal_year,
-        "fiscal_year_options": available_fiscal_years(),
+        "fiscal_year_options": available_fiscal_years(db),
         "actual_cutoff": cutoff["actual_cutoff"],
         "projected_from": cutoff["projected_from"],
         "sales_metrics": [

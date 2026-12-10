@@ -714,7 +714,10 @@ def list_financial_forecasts(
     if changed:
         db.commit()
     months = ration_month_range(
-        fiscal_year=fiscal_year, month_from=month_from, month_to=month_to
+        fiscal_year=fiscal_year,
+        month_from=month_from,
+        month_to=month_to,
+        db=db,
     )
     month_set = set(months)
     bands = list_band_definitions(db)
@@ -796,7 +799,7 @@ def list_financial_forecasts(
     ]
 
     return {
-        **ration_period_meta(months, fiscal_year),
+        **ration_period_meta(months, fiscal_year, db=db),
         "months": [m.isoformat() for m in months],
         "month_labels": month_labels,
         "bands": bands_payload,

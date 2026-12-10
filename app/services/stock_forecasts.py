@@ -723,7 +723,7 @@ def build_stock_forecasts_report(
     current_month = _month_start(reference_today)
     last_actual_month = _subtract_month(current_month)
 
-    year_options = available_fiscal_years()
+    year_options = available_fiscal_years(db)
     range_start, range_end, slider_min, slider_max = resolve_stock_forecast_window(
         fiscal_year=fiscal_year,
         month_from=month_from,

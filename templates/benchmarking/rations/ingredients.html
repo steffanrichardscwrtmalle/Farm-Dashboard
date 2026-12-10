@@ -217,6 +217,9 @@
         FY
         <select id="fiscal-year-select"></select>
       </label>
+      {% if can_edit %}
+      <button type="button" class="small" id="add-fiscal-year-btn" hidden>Add year</button>
+      {% endif %}
       <span id="date-range-controls" hidden>
         <label>
           From
@@ -281,6 +284,7 @@
   <p class="empty-state" id="load-error" hidden>Failed to load ingredient data.</p>
 
   <script src="/static/js/unsaved-guard.js"></script>
+  <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
     const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
     const CATEGORY_ORDER = ['concentrate', 'forage', 'straw'];
@@ -589,6 +593,10 @@
           <option value="${fy}"${String(fy) === selectedValue ? ' selected' : ''}>${fy}</option>
         `).join('');
       select.value = selectedValue;
+      window.ForecastFiscalYears?.syncAddYearButton(
+        document.getElementById('add-fiscal-year-btn'),
+        options
+      );
     }
 
     function captureSnapshot() {
@@ -787,6 +795,30 @@
           clearTimeout(autosaveTimer);
           autosaveTimer = null;
           saveCosts({ fromAutosave: false, reloadAfterSave: false });
+        });
+        const addYearBtn = document.getElementById('add-fiscal-year-btn');
+        addYearBtn?.addEventListener('click', async () => {
+          if (leaveGuard && !(await leaveGuard.confirmLeave())) return;
+          addYearBtn.disabled = true;
+          try {
+            await window.ForecastFiscalYears.addYear({
+              button: addYearBtn,
+              includeAny: true,
+              labelPrefix: '',
+              onAdded: async () => {
+                document.getElementById('date-range-controls').hidden = !isAnyYearSelected();
+                await loadCosts();
+              },
+            });
+          } catch (err) {
+            const statusEl = document.getElementById('save-status');
+            if (statusEl) {
+              statusEl.textContent = err.message || 'Failed to add year';
+              statusEl.className = 'status-msg err';
+            }
+          } finally {
+            addYearBtn.disabled = false;
+          }
         });
         document.getElementById('add-ingredient-btn').addEventListener('click', addIngredient);
         document.getElementById('ingredient-name').addEventListener('keydown', (e) => {

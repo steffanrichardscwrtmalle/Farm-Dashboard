@@ -447,7 +447,7 @@ def build_rental_agreements_report(
     )
 
     return {
-        **ration_period_meta(months, fiscal_year),
+        **ration_period_meta(months, fiscal_year, db=db),
         "months": [month.isoformat() for month in months],
         "month_labels": [month.strftime("%b-%y") for month in months],
         "agreements": serialized,

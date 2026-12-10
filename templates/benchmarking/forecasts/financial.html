@@ -972,6 +972,9 @@
             {% endfor %}
           </select>
         </label>
+        {% if can_edit %}
+        <button type="button" class="small" id="add-fiscal-year-btn" hidden>Add year</button>
+        {% endif %}
         <span id="date-range-controls" hidden>
           <label>
             From
@@ -1093,6 +1096,7 @@
 
   <script src="/static/js/table-selection-stats.js"></script>
   <script src="/static/js/unsaved-guard.js"></script>
+  <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
     const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
 
@@ -2297,6 +2301,10 @@
           (options || []).map(fy => `<option value="${fy}">FY ${fy}</option>`).join('');
         select.value = selectedValue;
       });
+      window.ForecastFiscalYears?.syncAddYearButton(
+        document.getElementById('add-fiscal-year-btn'),
+        options
+      );
     }
 
     function syncDateRangeControls(data) {
@@ -3018,6 +3026,34 @@
 
       document.getElementById('search-mappings')?.addEventListener('input', (e) => renderMappings(e.target.value));
       document.getElementById('fill-from-sources-btn')?.addEventListener('click', fillFromDataSources);
+      const addYearBtn = document.getElementById('add-fiscal-year-btn');
+      window.ForecastFiscalYears?.syncAddYearButton(
+        addYearBtn,
+        [...document.getElementById('fiscal-year-select').options]
+          .map((opt) => opt.value)
+          .filter((value) => value !== 'any')
+      );
+      addYearBtn?.addEventListener('click', async () => {
+        if (!(await confirmLeaveTable())) return;
+        addYearBtn.disabled = true;
+        try {
+          await window.ForecastFiscalYears.addYear({
+            button: addYearBtn,
+            selectIds: ['fiscal-year-select', 'comparison-fy-select'],
+            includeAny: true,
+            onAdded: async () => {
+              document.getElementById('date-range-controls').hidden = !isAnyYearSelected();
+              syncComparisonPeriodFromBudget();
+              await loadForecasts();
+              if (!document.getElementById('section-comparison').hidden) renderComparisonTable();
+            },
+          });
+        } catch (err) {
+          setSaveStatus(err.message || 'Failed to add year', 'err');
+        } finally {
+          addYearBtn.disabled = false;
+        }
+      });
       document.getElementById('mappings-body').addEventListener('change', () => {
         if (isMappingsDirty()) showMsg('mapping-message', 'Unsaved mapping changes', false);
       });

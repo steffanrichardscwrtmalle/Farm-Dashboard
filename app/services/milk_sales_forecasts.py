@@ -268,7 +268,7 @@ def build_milk_sales_forecasts_report(
 
     return {
         "fiscal_year": fiscal_year,
-        "fiscal_year_options": available_fiscal_years(),
+        "fiscal_year_options": available_fiscal_years(db),
         "fiscal_year_days": fy_days,
         "actual_cutoff": last_actual_month.isoformat(),
         "projected_from": current_month.isoformat(),

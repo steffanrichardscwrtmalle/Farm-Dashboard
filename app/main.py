@@ -2398,6 +2398,7 @@ def benchmarking_rations_cost_comparison_page(request: Request):
         _template_ctx(
             request,
             page_heading="Ration Cost Comparison",
+            can_edit=has_action(request.state.user, ACTION_BENCHMARKING_EDIT),
             **_benchmarking_context(
                 "Rations",
                 "rations-comparison",
