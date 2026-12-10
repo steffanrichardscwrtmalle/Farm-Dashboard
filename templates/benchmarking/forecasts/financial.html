@@ -111,7 +111,7 @@
     }
     .data-source-panel {
       position: fixed;
-      z-index: 200;
+      z-index: 4000;
       max-height: 16rem;
       overflow-y: auto;
       border: 1px solid var(--border);
@@ -120,6 +120,10 @@
       color: var(--text);
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
       padding: 0.35rem 0;
+    }
+    .data-source-panel.is-portaled {
+      /* Hosted on document.body so table overflow cannot clip it */
+      margin: 0;
     }
     .data-source-group + .data-source-group {
       border-top: 1px solid var(--border);
@@ -1203,8 +1207,38 @@
       </div>`;
     }
 
+    let dataSourceDropdownSeq = 0;
+
+    function ensureDataSourceDropdownId(dropdown) {
+      if (!dropdown.dataset.dsId) {
+        dataSourceDropdownSeq += 1;
+        dropdown.dataset.dsId = `ds-dd-${dataSourceDropdownSeq}`;
+      }
+      return dropdown.dataset.dsId;
+    }
+
+    function getDataSourcePanel(dropdown) {
+      if (!dropdown) return null;
+      const id = dropdown.dataset.dsId;
+      if (id) {
+        const portaled = document.querySelector(`.data-source-panel[data-owner-id="${CSS.escape(id)}"]`);
+        if (portaled) return portaled;
+      }
+      return dropdown.querySelector('.data-source-panel');
+    }
+
+    function dropdownForDataSourcePanel(panel) {
+      if (!panel) return null;
+      const ownerId = panel.dataset.ownerId;
+      if (ownerId) {
+        return document.querySelector(`.data-source-dropdown[data-ds-id="${CSS.escape(ownerId)}"]`);
+      }
+      return panel.closest('.data-source-dropdown');
+    }
+
     function selectedDataSources(dropdownEl) {
-      return [...dropdownEl.querySelectorAll('input[type=checkbox]:checked')].map(input => input.value);
+      const panel = getDataSourcePanel(dropdownEl) || dropdownEl;
+      return [...panel.querySelectorAll('input[type=checkbox]:checked')].map(input => input.value);
     }
 
     function updateDataSourceTrigger(dropdown) {
@@ -1220,36 +1254,86 @@
       }
     }
 
+    function restoreDataSourcePanel(dropdown, panel) {
+      if (!dropdown || !panel) return;
+      panel.classList.remove('is-portaled');
+      panel.removeAttribute('data-owner-id');
+      panel.style.top = '';
+      panel.style.bottom = '';
+      panel.style.left = '';
+      panel.style.width = '';
+      panel.style.maxHeight = '';
+      panel.setAttribute('hidden', '');
+      if (panel.parentElement !== dropdown) {
+        dropdown.appendChild(panel);
+      }
+    }
+
     function positionDataSourcePanel(dropdown) {
-      const panel = dropdown.querySelector('.data-source-panel');
+      const panel = getDataSourcePanel(dropdown);
       const trigger = dropdown.querySelector('.data-source-trigger');
       if (!panel || !trigger) return;
       const rect = trigger.getBoundingClientRect();
-      panel.style.top = `${rect.bottom + 2}px`;
-      panel.style.left = `${rect.left}px`;
-      panel.style.width = `${rect.width}px`;
-      panel.style.maxHeight = `${Math.min(256, window.innerHeight - rect.bottom - 8)}px`;
+      const gap = 2;
+      const pad = 8;
+      const preferredMax = 256;
+      const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - pad);
+      const spaceAbove = Math.max(0, rect.top - pad);
+      // Prefer below; flip up when below cannot fit a usable panel and above is larger.
+      const openUp = spaceBelow < 140 && spaceAbove > spaceBelow;
+      const available = openUp ? spaceAbove : spaceBelow;
+      // Never force a taller panel than the chosen side — that was clipping at the viewport edge.
+      const maxHeight = Math.min(preferredMax, Math.max(available, 48));
+      const width = Math.max(rect.width, 224);
+      const left = Math.min(
+        Math.max(pad, rect.left),
+        Math.max(pad, window.innerWidth - width - pad)
+      );
+
+      panel.style.width = `${width}px`;
+      panel.style.maxHeight = `${maxHeight}px`;
+      panel.style.left = `${left}px`;
+      if (openUp) {
+        panel.style.top = 'auto';
+        panel.style.bottom = `${Math.max(pad, window.innerHeight - rect.top + gap)}px`;
+      } else {
+        panel.style.bottom = 'auto';
+        panel.style.top = `${rect.bottom + gap}px`;
+      }
     }
 
     function closeDataSourceDropdowns() {
       document.querySelectorAll('.data-source-dropdown.is-open').forEach(dropdown => {
         dropdown.classList.remove('is-open');
-        dropdown.querySelector('.data-source-panel')?.setAttribute('hidden', '');
+        const panel = getDataSourcePanel(dropdown);
+        restoreDataSourcePanel(dropdown, panel);
         dropdown.querySelector('.data-source-trigger')?.setAttribute('aria-expanded', 'false');
+      });
+      // Safety: restore any orphaned portaled panels.
+      document.querySelectorAll('.data-source-panel.is-portaled').forEach(panel => {
+        const dropdown = dropdownForDataSourcePanel(panel);
+        if (dropdown) restoreDataSourcePanel(dropdown, panel);
+        else panel.remove();
       });
     }
 
     function openDataSourceDropdown(dropdown) {
       closeDataSourceDropdowns();
-      dropdown.classList.add('is-open');
       const panel = dropdown.querySelector('.data-source-panel');
       const trigger = dropdown.querySelector('.data-source-trigger');
-      panel?.removeAttribute('hidden');
-      trigger?.setAttribute('aria-expanded', 'true');
+      if (!panel || !trigger) return;
+      const id = ensureDataSourceDropdownId(dropdown);
+      dropdown.classList.add('is-open');
+      panel.dataset.ownerId = id;
+      panel.classList.add('is-portaled');
+      panel.removeAttribute('hidden');
+      document.body.appendChild(panel);
+      trigger.setAttribute('aria-expanded', 'true');
       positionDataSourcePanel(dropdown);
     }
 
     function initDataSourceDropdown(dropdown) {
+      ensureDataSourceDropdownId(dropdown);
       updateDataSourceTrigger(dropdown);
     }
 
@@ -1257,12 +1341,12 @@
       const dropdowns = [...document.querySelectorAll('.data-source-dropdown')];
       const owner = new Map();
       for (const dd of dropdowns) {
-        for (const cb of dd.querySelectorAll('input[type=checkbox]:checked')) {
+        for (const cb of (getDataSourcePanel(dd) || dd).querySelectorAll('input[type=checkbox]:checked')) {
           if (!owner.has(cb.value)) owner.set(cb.value, dd);
         }
       }
       for (const dd of dropdowns) {
-        for (const cb of dd.querySelectorAll('input[type=checkbox]')) {
+        for (const cb of (getDataSourcePanel(dd) || dd).querySelectorAll('input[type=checkbox]')) {
           const ownerDd = owner.get(cb.value);
           const takenElsewhere = ownerDd && ownerDd !== dd && !cb.checked;
           cb.disabled = !!takenElsewhere;
@@ -1281,6 +1365,7 @@
     function renderAddDataSourceDropdown() {
       const container = document.getElementById('add-data-sources');
       if (!container) return;
+      closeDataSourceDropdowns();
       container.innerHTML = `<button type="button" class="data-source-trigger" aria-expanded="false">
         <span class="data-source-trigger-label"></span>
         <span class="data-source-chevron">▾</span>
@@ -1304,16 +1389,21 @@
           if (!wasOpen && dropdown) openDataSourceDropdown(dropdown);
           return;
         }
-        if (!e.target.closest('.data-source-dropdown')) {
+        if (
+          !e.target.closest('.data-source-dropdown')
+          && !e.target.closest('.data-source-panel')
+        ) {
           closeDataSourceDropdowns();
         }
       });
 
       document.addEventListener('change', (e) => {
-        if (e.target.matches('.data-source-dropdown input[type=checkbox]')) {
-          updateDataSourceTrigger(e.target.closest('.data-source-dropdown'));
-          refreshDataSourceDisabledStates();
-        }
+        if (!e.target.matches('.data-source-panel input[type=checkbox]')) return;
+        const panel = e.target.closest('.data-source-panel');
+        const dropdown = dropdownForDataSourcePanel(panel);
+        if (!dropdown) return;
+        updateDataSourceTrigger(dropdown);
+        refreshDataSourceDisabledStates();
       });
 
       document.addEventListener('scroll', () => {
@@ -1395,6 +1485,7 @@
     }
 
     function renderMappings(filter = '') {
+      closeDataSourceDropdowns();
       const q = filter.trim().toLowerCase();
       const filtered = q
         ? allMappings.filter(r =>
