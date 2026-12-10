@@ -1,9 +1,9 @@
 """Annual cropping plans for the Budgets section.
 
-Figures are stored per farm and financial year so they can later fill the
-chemical, fertiliser and seed lines in Financial Forecasts. That link is not
-wired yet: call ``cropping_cost_totals`` when it is. Expected dry matter stays
-on this plan for a future forage link and is not a £ budget figure.
+Figures are stored per farm and financial year. Annual £ totals feed Financial
+Forecasts via ``build_cropping_cost_index`` (monthly share of each farm's plan).
+Expected dry matter stays on this plan for a future forage link and is not a
+£ budget figure.
 
 Cost rules used by the totals:
 - Chemical, seed and sundries apply to the full acreage.
@@ -17,6 +17,7 @@ Expected dry matter is tonnes per acre cut. Total dry matter is acres cut × tha
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 from sqlalchemy import func, select
@@ -35,20 +36,34 @@ DEFAULT_CROP_TYPES: tuple[tuple[str, bool], ...] = (
     ("Grazing", True),
 )
 
-# Reserved for the later Financial Forecasts data-source registry.
-# Do not register these until cropping is meant to write budget lines.
-FUTURE_BUDGET_SOURCE_KEYS: tuple[tuple[str, str], ...] = (
-    ("cropping.chemical", "Cropping — chemical (£)"),
-    ("cropping.fertiliser", "Cropping — fertiliser (£)"),
-    ("cropping.seed", "Cropping — seed (£)"),
-    ("cropping.sundries", "Cropping — sundries (£)"),
-    ("cropping.harvest", "Cropping — harvest (£)"),
+# Registered in financial_data_sources / Monthly Budget fill (per-farm, not combined).
+BUDGET_SOURCE_KEYS: tuple[tuple[str, str], ...] = (
+    ("cropping.chemical", "Chemical (£/month)"),
+    ("cropping.fertiliser", "Fertiliser (£/month)"),
+    ("cropping.seed", "Seed (£/month)"),
+    ("cropping.sundries", "Sundries (£/month)"),
+    ("cropping.harvest", "Harvest (£/month)"),
+)
+# Back-compat alias for callers/tests that still use the old name.
+FUTURE_BUDGET_SOURCE_KEYS = BUDGET_SOURCE_KEYS
+
+_COST_FIELDS: tuple[str, ...] = (
+    "chemical",
+    "fertiliser",
+    "seed",
+    "sundries",
+    "harvest",
 )
 
 
+def budget_sources() -> list[dict[str, str]]:
+    """Cropping cost keys exposed in the Financial Forecasts data-source registry."""
+    return [{"key": key, "label": label} for key, label in BUDGET_SOURCE_KEYS]
+
+
 def future_budget_sources() -> list[dict[str, str]]:
-    """Keys to add to the financial data-source registry when the budget link is switched on."""
-    return [{"key": key, "label": label} for key, label in FUTURE_BUDGET_SOURCE_KEYS]
+    """Alias for ``budget_sources`` (kept for older imports/tests)."""
+    return budget_sources()
 
 
 def seed_crop_types_if_empty(db: Session) -> None:
@@ -585,7 +600,7 @@ def cropping_cost_totals(
     fiscal_year: int,
     farm: str,
 ) -> dict[str, float]:
-    """Annual £ totals for a later budget feed. Not written to forecasts yet."""
+    """Annual £ totals for one farm (never combined across CM and GAD)."""
     forecast = get_cropping_forecast(db, fiscal_year=fiscal_year, farm=farm)
     totals = forecast["totals"]
     return {
@@ -597,6 +612,39 @@ def cropping_cost_totals(
         "variable_cost": totals["variable_cost_total"],
         "expected_dm_tonnes": totals["dm_total"],
     }
+
+
+def build_cropping_cost_index(
+    db: Session,
+    *,
+    fiscal_year: int,
+) -> dict[tuple[str, dt.date], dict[str, float]]:
+    """Monthly share of annual crop costs keyed by (farm, month).
+
+    Each farm keeps its own plan totals (Cwrt Malle vs Green Acre Dairy). Annual
+    £ figures are spread evenly across the fiscal year's months for Monthly
+    Budget fill. Categories with a £0 annual total are omitted so empty plans
+    do not overwrite mapped cells.
+    """
+    # Lazy import avoids a circular dependency with benchmarking.
+    from app.services.benchmarking import fiscal_year_months
+
+    months = fiscal_year_months(fiscal_year)
+    month_count = len(months) or 12
+    index: dict[tuple[str, dt.date], dict[str, float]] = {}
+    for farm_code in HERD_FARM_OPTIONS:
+        totals = cropping_cost_totals(db, fiscal_year=fiscal_year, farm=farm_code)
+        monthly: dict[str, float] = {}
+        for field in _COST_FIELDS:
+            annual = float(totals.get(field) or 0.0)
+            if annual == 0.0:
+                continue
+            monthly[field] = round(annual / month_count, 2)
+        if not monthly:
+            continue
+        for month in months:
+            index[(farm_code, month)] = dict(monthly)
+    return index
 
 
 def save_cropping_forecast(

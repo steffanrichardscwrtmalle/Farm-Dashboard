@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.models import Base
 from app.services.benchmarking import add_forecast_fiscal_year
 from app.services.cropping_forecasts import (
+    build_cropping_cost_index,
     combine_crop_rows,
     combine_farm_totals,
     copy_cropping_forecast_year,
@@ -25,7 +26,10 @@ from app.services.cropping_forecasts import (
     seed_crop_types_if_empty,
     update_crop_type,
 )
-from app.services.financial_data_sources import FINANCIAL_DATA_SOURCE_KEYS
+from app.services.financial_data_sources import (
+    FINANCIAL_DATA_SOURCE_KEYS,
+    list_financial_data_sources,
+)
 
 
 @pytest.fixture
@@ -37,7 +41,7 @@ def db() -> Session:
     session.close()
 
 
-def test_budget_link_is_prepared_but_not_registered() -> None:
+def test_budget_sources_are_registered() -> None:
     keys = [source["key"] for source in future_budget_sources()]
     assert keys == [
         "cropping.chemical",
@@ -46,7 +50,67 @@ def test_budget_link_is_prepared_but_not_registered() -> None:
         "cropping.sundries",
         "cropping.harvest",
     ]
-    assert set(keys).isdisjoint(FINANCIAL_DATA_SOURCE_KEYS)
+    assert set(keys) <= FINANCIAL_DATA_SOURCE_KEYS
+    pages = list_financial_data_sources()["pages"]
+    cropping = next(page for page in pages if page["page_key"] == "cropping")
+    assert cropping["page"] == "Cropping Forecasts"
+    assert [item["key"] for item in cropping["sources"]] == keys
+
+
+def test_cropping_cost_index_is_per_farm_monthly(db: Session) -> None:
+    seed_crop_types_if_empty(db)
+    maize = next(
+        row
+        for row in get_cropping_forecast(db, fiscal_year=2027, farm="CM")["rows"]
+        if row["name"] == "Maize"
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 120,
+                "cut_percentages": [100],
+                "chemical_cost_per_acre": 10,
+                "fertiliser_cost_per_acre": 20,
+                "seed_cost_per_acre": 30,
+            }
+        ],
+        user_id=None,
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="GAD",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 60,
+                "cut_percentages": [100],
+                "chemical_cost_per_acre": 10,
+                "fertiliser_cost_per_acre": 20,
+                "seed_cost_per_acre": 30,
+            }
+        ],
+        user_id=None,
+    )
+
+    index = build_cropping_cost_index(db, fiscal_year=2027)
+    april = dt.date(2026, 4, 1)
+    # CM annual: chemical 1200, fertiliser 2400, seed 3600 → /12
+    assert index[("CM", april)]["chemical"] == 100.0
+    assert index[("CM", april)]["fertiliser"] == 200.0
+    assert index[("CM", april)]["seed"] == 300.0
+    # GAD is half the acreage — separate, not combined with CM
+    assert index[("GAD", april)]["chemical"] == 50.0
+    assert index[("GAD", april)]["fertiliser"] == 100.0
+    assert index[("GAD", april)]["seed"] == 150.0
+    assert ("CM", april) in index and ("GAD", april) in index
+    # Combined total would be 150 chemical/month; neither farm cell holds that.
+    assert index[("CM", april)]["chemical"] != 150.0
+    assert index[("GAD", april)]["chemical"] != 150.0
 
 
 def test_seed_crop_types_once(db: Session) -> None:
