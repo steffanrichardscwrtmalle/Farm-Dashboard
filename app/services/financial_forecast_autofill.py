@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import gc
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
@@ -44,6 +44,12 @@ class _DataSourceContext:
     rents: dict[tuple[str, dt.date], float]
     stock_valuations: dict[tuple[str, dt.date], float]
     cropping: dict[tuple[str, dt.date], dict[str, float]]
+    failed: set[str] = field(default_factory=set)
+
+
+# Schedule/plan sources where "no value" means the schedule or plan is gone, so a
+# cell previously written by a refill is cleared instead of keeping a stale amount.
+_CLEARABLE_PREFIXES: frozenset[str] = frozenset({"hp_schedules", "rents", "cropping"})
 
 def _build_milk_index(report: dict[str, Any]) -> dict[tuple[str, dt.date], dict[str, float | None]]:
     index: dict[tuple[str, dt.date], dict[str, float | None]] = {}
@@ -184,10 +190,13 @@ def _build_data_source_context(
             del report
         _release_session_memory(db)
 
+    failed: set[str] = set()
     hp: dict[tuple[str, dt.date], dict[str, float]] = {}
     if build_all or "hp_schedules" in need:
         built = _try_build(lambda: build_hp_payment_index(db, fiscal_year=fiscal_year))
-        if built:
+        if built is None:
+            failed.add("hp_schedules")
+        elif built:
             hp = built
         _release_session_memory(db)
 
@@ -196,7 +205,9 @@ def _build_data_source_context(
         built = _try_build(
             lambda: build_rental_payment_index(db, fiscal_year=fiscal_year)
         )
-        if built:
+        if built is None:
+            failed.add("rents")
+        elif built:
             rents = built
         _release_session_memory(db)
 
@@ -216,7 +227,9 @@ def _build_data_source_context(
         built = _try_build(
             lambda: build_cropping_cost_index(db, fiscal_year=fiscal_year)
         )
-        if built:
+        if built is None:
+            failed.add("cropping")
+        elif built:
             cropping = built
         _release_session_memory(db)
 
@@ -228,6 +241,7 @@ def _build_data_source_context(
         rents=rents,
         stock_valuations=stock_valuations,
         cropping=cropping,
+        failed=failed,
     )
 
 
@@ -332,12 +346,34 @@ def _write_mapping_amounts(
     for mapping in mappings:
         mapping_id = mapping["id"]
         source_keys = mapping["data_sources"]
+        key_prefixes = {str(key).split(".", 1)[0] for key in source_keys}
+        clearable = (
+            fill_mode == "replace"
+            and bool(key_prefixes)
+            and key_prefixes <= _CLEARABLE_PREFIXES
+            and not (key_prefixes & ctx.failed)
+        )
         for month in months:
             for farm in target_farms:
                 amount = _sum_source_values(
                     source_keys, farm=farm, month=month, ctx=ctx
                 )
                 if amount is None:
+                    if clearable:
+                        stale = db.scalar(
+                            select(FinancialForecastLine).where(
+                                FinancialForecastLine.fiscal_year == fiscal_year,
+                                FinancialForecastLine.forecast_month == month,
+                                FinancialForecastLine.mapping_id == mapping_id,
+                                FinancialForecastLine.farm == farm,
+                                FinancialForecastLine.source_filled.is_(True),
+                            )
+                        )
+                        if stale is not None:
+                            db.delete(stale)
+                            updated += 1
+                            mappings_filled.add(mapping_id)
+                            continue
                     skipped += 1
                     continue
 
@@ -365,11 +401,13 @@ def _write_mapping_amounts(
                             mapping_id=mapping_id,
                             farm=farm,
                             amount=amount,
+                            source_filled=True,
                             updated_by_user_id=user_id,
                         )
                     )
                 else:
                     existing.amount = amount
+                    existing.source_filled = True
                     existing.updated_by_user_id = user_id
                 updated += 1
                 mappings_filled.add(mapping_id)

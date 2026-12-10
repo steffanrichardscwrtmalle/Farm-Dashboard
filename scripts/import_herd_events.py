@@ -5,8 +5,10 @@ Render cron ``farm-dashboard-import-dc305`` (daily):
   python scripts/import_herd_events.py
 
 Imports cow events, inventory, and birth records (skipping each farm whose
-OneDrive file fingerprint is unchanged), then rebuilds stock snapshots when
-anything changed. Use ``--force`` to reload all farms anyway.
+OneDrive file fingerprint is unchanged), then rebuilds stock snapshots and
+refills herd-driven Monthly Budget rows (milk, feed, stock valuations) when
+anything changed — and at least once per calendar month, because the
+actual/forecast boundary moves. Use ``--force`` to reload all farms anyway.
 
 Genomic results are imported separately via scripts/import_genomic_results.py.
 Requires Graph API env vars or LOCAL_HERD_EXPORT_DIR for local synced files.
@@ -28,6 +30,10 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal, init_db
 from app.services.herd_birth_import import import_herd_births
 from app.services.herd_events_import import import_cow_events
+from app.services.financial_autorefresh import (
+    herd_refill_due_for_new_month,
+    refill_after_herd_import,
+)
 from app.services.herd_inventory_import import import_herd_inventory
 from app.services.stock_accruals import rebuild_stock_accrual_snapshots
 from app.services.stock_purchase_derivation import rebuild_stock_purchases
@@ -65,6 +71,15 @@ def _log_import_result(label: str, result: dict) -> None:
     counts = result.get("farm_counts") or {}
     bits.append(f"(CM: {counts.get('CM', 0):,}, GAD: {counts.get('GAD', 0):,})")
     _log(" ".join(bits))
+
+
+def _refill_budget(db: Session) -> None:
+    _log("Step: refilling linked Monthly Budget rows (milk, feed, stock valuations)...")
+    result = refill_after_herd_import(db)
+    _log(
+        f"Monthly Budget refill: {result.get('updated', 0):,} cells updated, "
+        f"{result.get('skipped', 0):,} skipped"
+    )
 
 
 def main() -> int:
@@ -165,6 +180,10 @@ def main() -> int:
                 )
             else:
                 _log("All herd sources unchanged; skipping stock snapshot rebuild.")
+                if herd_refill_due_for_new_month(db):
+                    step = "monthly budget refill"
+                    _release_memory(db)
+                    _refill_budget(db)
                 return 0
 
         # Valuation rebuild loads all herd events; use a clean session first.
@@ -187,6 +206,12 @@ def main() -> int:
             f"Rebuilt stock accrual snapshots: {accrual_stats['rows_written']:,} rows "
             f"for anchor {accrual_stats.get('anchor_import_timestamp') or 'n/a'}"
         )
+
+        db.close()
+        gc.collect()
+        db = SessionLocal()
+        step = "monthly budget refill"
+        _refill_budget(db)
 
         return 0
     except MemoryError:

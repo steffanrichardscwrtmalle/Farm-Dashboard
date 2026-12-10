@@ -421,6 +421,26 @@ def _migrate_financial_forecasts_schema() -> None:
             )
         )
 
+    line_columns = {
+        col["name"] for col in inspect(engine).get_columns("financial_forecast_lines")
+    }
+    if "source_filled" not in line_columns:
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "ALTER TABLE financial_forecast_lines "
+                        "ADD COLUMN source_filled BOOLEAN"
+                    )
+                )
+        except Exception:
+            # Web and cron processes may migrate at the same moment on deploy.
+            if "source_filled" not in {
+                col["name"]
+                for col in inspect(engine).get_columns("financial_forecast_lines")
+            }:
+                raise
+
 
 def _seed_financial_forecasts() -> None:
     from app.services.financial_forecasts import seed_financial_forecasts_if_empty

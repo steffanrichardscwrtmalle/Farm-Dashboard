@@ -182,7 +182,7 @@ def api_save_forecasts(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if body.metric in ("milk_price", "milk_yield"):
         try:
-            with exclusive_refill():
+            with exclusive_refill(db):
                 refresh_milk_sales_financial_forecasts(
                     db,
                     fiscal_year=year,
@@ -973,7 +973,7 @@ def api_fill_financial_forecasts_from_sources(
             body.fiscal_year, body.month_from, body.month_to
         )
     try:
-        with exclusive_refill():
+        with exclusive_refill(db):
             return fill_financial_forecasts_from_data_sources(
                 db,
                 fiscal_year=year,

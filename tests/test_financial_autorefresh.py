@@ -131,7 +131,7 @@ def test_debounce_runs_one_batch_for_many_saves(monkeypatch) -> None:
 
     class _FakeSession:
         def __enter__(self):
-            return object()
+            return sessionmaker(bind=create_engine("sqlite://"))()
 
         def __exit__(self, *exc):
             return False
@@ -164,3 +164,99 @@ def test_affected_fiscal_years_scopes_single_year_and_later(db: Session) -> None
     assert _affected_fiscal_years(first, None, None, db=db) == [first]
     assert _affected_fiscal_years(first, None, None, db=db, include_later=True) == options
     assert _affected_fiscal_years(None, None, None, db=db) == options
+
+
+def test_deactivated_hp_schedule_clears_source_filled_cells(db: Session) -> None:
+    from app.services.financial_forecast_autofill import (
+        fill_financial_forecasts_from_data_sources,
+    )
+    from app.services.hp_schedules import deactivate_hp_schedule
+
+    capital = _mapping(db, "Budget Capital Repayment HP")
+    april = dt.date(2026, 4, 1)
+    may = dt.date(2026, 5, 1)
+    schedule = create_hp_schedule(
+        db,
+        name="Loader",
+        business="CM",
+        description="",
+        monthly_capital=700,
+        monthly_interest=10,
+        months=12,
+        payment_day=18,
+        start_month="2026-04",
+    )
+    fill_financial_forecasts_from_data_sources(
+        db, fiscal_year=FISCAL_YEAR, source_prefixes=("hp_schedules.",)
+    )
+    assert _line(db, capital.id, april, "CM").amount == 700
+    assert _line(db, capital.id, april, "CM").source_filled is True
+
+    # A value a user typed into the row (e.g. before it was linked) is kept.
+    typed = _line(db, capital.id, may, "CM")
+    typed.amount = 55.0
+    typed.source_filled = False
+    db.commit()
+
+    deactivate_hp_schedule(db, schedule_id=schedule["id"])
+    result = fill_financial_forecasts_from_data_sources(
+        db, fiscal_year=FISCAL_YEAR, source_prefixes=("hp_schedules.",)
+    )
+    assert result["updated"] >= 1
+    assert _line(db, capital.id, april, "CM") is None
+    assert _line(db, capital.id, may, "CM").amount == 55.0
+
+
+def test_failed_source_build_does_not_clear_cells(db: Session, monkeypatch) -> None:
+    from app.services import financial_forecast_autofill as autofill
+
+    capital = _mapping(db, "Budget Capital Repayment HP")
+    april = dt.date(2026, 4, 1)
+    create_hp_schedule(
+        db,
+        name="Mixer",
+        business="CM",
+        description="",
+        monthly_capital=300,
+        monthly_interest=5,
+        months=12,
+        payment_day=1,
+        start_month="2026-04",
+    )
+    autofill.fill_financial_forecasts_from_data_sources(
+        db, fiscal_year=FISCAL_YEAR, source_prefixes=("hp_schedules.",)
+    )
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("source down")
+
+    monkeypatch.setattr(autofill, "build_hp_payment_index", boom)
+    autofill.fill_financial_forecasts_from_data_sources(
+        db, fiscal_year=FISCAL_YEAR, source_prefixes=("hp_schedules.",)
+    )
+    assert _line(db, capital.id, april, "CM").amount == 300
+
+
+def test_refill_after_herd_import_records_month(db: Session, monkeypatch) -> None:
+    calls: list[dict] = []
+
+    def fake_fill(_db, **kwargs):
+        calls.append(kwargs)
+        return {"updated": 3, "skipped": 0, "mappings_filled": 1}
+
+    monkeypatch.setattr(
+        "app.services.financial_forecast_autofill.fill_financial_forecasts_from_data_sources",
+        fake_fill,
+    )
+    today = dt.date(2026, 12, 10)
+    assert autorefresh.herd_refill_due_for_new_month(db, today=today)
+    result = autorefresh.refill_after_herd_import(db, today=today)
+    assert result["updated"] == 3
+    assert calls[0]["all_budget_years"] is True
+    assert set(calls[0]["source_prefixes"]) == {
+        "milk_sales.",
+        "feed_purchases.",
+        "stock_valuations.",
+    }
+    assert not autorefresh.herd_refill_due_for_new_month(db, today=today)
+    assert autorefresh.herd_refill_due_for_new_month(db, today=dt.date(2027, 1, 1))

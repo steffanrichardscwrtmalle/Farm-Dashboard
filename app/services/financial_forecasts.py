@@ -879,12 +879,14 @@ def _upsert_financial_forecast_rows(
                         mapping_id=mapping_id,
                         farm=farm,
                         amount=amount,
+                        source_filled=False,
                         updated_by_user_id=user_id,
                     )
                 )
                 saved += 1
             else:
                 existing.amount = amount
+                existing.source_filled = False
                 existing.updated_by_user_id = user_id
                 saved += 1
 
