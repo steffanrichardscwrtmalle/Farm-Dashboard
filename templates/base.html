@@ -592,7 +592,7 @@
         <div class="nav-group{% if active_nav_group == 'sensehub' %} expanded{% endif %}" data-nav-group="sensehub">
           <button
             type="button"
-            class="nav-group-toggle{% if active_nav == 'sensehub' or active_nav == 'sensehub-recently-treated' or active_nav == 'sensehub-treatment-outcomes' or active_nav == 'sensehub-reports' or active_nav == 'sensehub-unassigned' or active_nav == 'sensehub-tags-to-remove' %} active{% endif %}"
+            class="nav-group-toggle{% if active_nav == 'sensehub' or active_nav == 'sensehub-dashboard' or active_nav == 'sensehub-recently-treated' or active_nav == 'sensehub-treatment-outcomes' or active_nav == 'sensehub-reports' or active_nav == 'sensehub-unassigned' or active_nav == 'sensehub-tags-to-remove' %} active{% endif %}"
             aria-expanded="{% if active_nav_group == 'sensehub' %}true{% else %}false{% endif %}"
             aria-controls="sensehub-nav-items"
           >
@@ -600,6 +600,7 @@
             <span class="nav-collapsible-label">SenseHub</span>
           </button>
           <div class="nav-group-items" id="sensehub-nav-items">
+            <a href="/sensehub/dashboard" class="{% if active_nav == 'sensehub-dashboard' %}active{% endif %}">Dashboard</a>
             <a href="/sensehub" class="{% if active_nav == 'sensehub' %}active{% endif %}">Youngstock Health Report</a>
             <a href="/sensehub/recently-treated" class="{% if active_nav == 'sensehub-recently-treated' %}active{% endif %}">Recently Treated Calves</a>
             <a href="/sensehub/treatment-outcomes" class="{% if active_nav == 'sensehub-treatment-outcomes' %}active{% endif %}">Treatment Outcomes</a>

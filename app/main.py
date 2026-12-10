@@ -231,7 +231,7 @@ _REPORTS_BREADCRUMB = (
 )
 _SENSEHUB_BREADCRUMB = (
     '<a href="/">Farm Dashboard</a> &rsaquo; '
-    '<a href="/sensehub">SenseHub</a>'
+    '<a href="/sensehub/dashboard">SenseHub</a>'
 )
 _BENCHMARKING_BREADCRUMB = (
     '<a href="/">Farm Dashboard</a> &rsaquo; '
@@ -1889,6 +1889,21 @@ def schedule_farm_page(request: Request, farm: str):
             page_heading=f"Schedule · {FARM_LABELS[farm_key]}",
             farm=farm_key,
             **_schedule_context("Schedule", "schedule", FARM_LABELS[farm_key]),
+        ),
+    )
+
+
+@app.get("/sensehub/dashboard", response_class=HTMLResponse)
+def sensehub_dashboard_page(request: Request):
+    if denied := _page_guard(request, PAGE_SENSEHUB):
+        return denied
+    return templates.TemplateResponse(
+        request,
+        "sensehub/dashboard.html",
+        _template_ctx(
+            request,
+            page_heading="SenseHub Dashboard",
+            **_sensehub_context("SenseHub Dashboard", "sensehub-dashboard", "Dashboard"),
         ),
     )
 

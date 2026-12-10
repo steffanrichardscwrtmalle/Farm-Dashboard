@@ -1,0 +1,627 @@
+{% extends "base.html" %}
+
+{% block page_heading %}{{ page_heading }}{% endblock %}
+
+{% block extra_styles %}
+    main { max-width: none; }
+    .sh-widgets {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 0.85rem;
+      align-items: stretch;
+    }
+    .sh-widget {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem 0.95rem 0.75rem;
+      background: #fff;
+      transition: box-shadow 0.12s ease, transform 0.12s ease;
+    }
+    .sh-widget:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+    }
+    .sh-widget-head {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      text-decoration: none;
+      color: inherit;
+    }
+    .sh-widget-head:hover .sh-widget-name { text-decoration: underline; }
+    .sh-widget .widget-icon {
+      width: 1.6rem;
+      height: 1.6rem;
+      color: #1a6b3c;
+      flex-shrink: 0;
+    }
+    .sh-widget .widget-icon svg { display: block; width: 100%; height: 100%; }
+    .sh-widget-name {
+      margin: 0;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      line-height: 1.2;
+      color: var(--muted);
+    }
+    .sh-widget-headline {
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .sh-widget-value {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      line-height: 1;
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .sh-widget-label {
+      margin: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .sh-widget-meta {
+      margin: 0;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .sh-widget-body { flex: 1 1 auto; min-width: 0; }
+    .sh-widget-body:empty { display: none; }
+    .sh-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      font-size: 0.85rem;
+    }
+    .sh-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.25rem 0;
+      border-bottom: 1px dashed var(--border);
+    }
+    .sh-list li:last-child { border-bottom: 0; }
+    .sh-list .sh-key { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .sh-list .sh-val {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .sh-list .sh-key { min-width: 0; overflow-wrap: anywhere; }
+    .sh-list .sh-val.tone-red { color: #b91c1c; font-weight: 700; }
+    .sh-list .sh-val.tone-yellow { color: #a16207; font-weight: 700; }
+    .sh-bars { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.8rem; }
+    .sh-bar-row {
+      display: grid;
+      grid-template-columns: 5.5rem minmax(0, 1fr) 3rem;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .sh-bar-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sh-bar-track {
+      height: 0.6rem;
+      border-radius: 999px;
+      background: #eef2f7;
+      overflow: hidden;
+    }
+    .sh-bar-fill { height: 100%; border-radius: 999px; background: #1a6b3c; }
+    .sh-bar-pct { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .sh-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .sh-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      font-size: 0.78rem;
+    }
+    .sh-chip b { font-variant-numeric: tabular-nums; }
+    .sh-state {
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .sh-state.sh-state-error { color: #b91c1c; }
+    .sh-widget-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: auto;
+      padding-top: 0.4rem;
+      border-top: 1px solid var(--border);
+    }
+    .sh-widget-link {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #1e3a5f;
+      text-decoration: none;
+    }
+    .sh-widget-link:hover { text-decoration: underline; }
+    .sh-retry {
+      margin: 0;
+      padding: 0.25rem 0.65rem;
+      font-size: 0.8rem;
+    }
+    .sh-skeleton {
+      display: block;
+      height: 0.8rem;
+      border-radius: 4px;
+      background: linear-gradient(90deg, #eef2f7 0%, #f8fafc 50%, #eef2f7 100%);
+      background-size: 200% 100%;
+      animation: sh-shimmer 1.2s ease-in-out infinite;
+    }
+    .sh-skeleton + .sh-skeleton { margin-top: 0.4rem; width: 70%; }
+    @keyframes sh-shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sh-skeleton { animation: none; }
+      .sh-widget, .sh-widget:hover { transition: none; transform: none; }
+    }
+    .sh-widget.status-green { background: #ecfdf5; border-color: #6ee7b7; }
+    .sh-widget.status-green .sh-widget-value { color: #166534; }
+    .sh-widget.status-green .sh-widget-name { color: #15803d; }
+    .sh-widget.status-yellow { background: #fffbeb; border-color: #fcd34d; }
+    .sh-widget.status-yellow .sh-widget-value { color: #92400e; }
+    .sh-widget.status-yellow .sh-widget-name { color: #a16207; }
+    .sh-widget.status-red { background: #fef2f2; border-color: #fca5a5; }
+    .sh-widget.status-red .sh-widget-value { color: #991b1b; }
+    .sh-widget.status-red .sh-widget-name { color: #b91c1c; }
+    .sh-widget.status-loading .sh-widget-value,
+    .sh-widget.status-error .sh-widget-value { color: var(--muted); }
+    .sh-widget.status-error { background: #f8fafc; }
+    @media screen and (max-width: 768px) {
+      .sh-widgets { grid-template-columns: minmax(0, 1fr); gap: 0.65rem; }
+      .sh-widget { padding: 0.75rem 0.8rem 0.65rem; }
+      .sh-widget-value { font-size: 1.75rem; }
+      .sh-widget-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+      }
+      .sh-list { font-size: 0.875rem; }
+    }
+{% include "sensehub/_mobile_styles.html" %}
+{% endblock %}
+
+{% block content %}
+  {% set widgets = [
+    {
+      "key": "youngstock",
+      "name": "Youngstock Health Report",
+      "href": "/sensehub",
+      "link": "Open health report",
+      "icon": "clipboard",
+    },
+    {
+      "key": "recently-treated",
+      "name": "Recently Treated",
+      "href": "/sensehub/recently-treated",
+      "link": "Open recently treated",
+      "icon": "syringe",
+    },
+    {
+      "key": "treatment-outcomes",
+      "name": "Treatment Outcomes",
+      "href": "/sensehub/treatment-outcomes",
+      "link": "Open treatment outcomes",
+      "icon": "chart",
+    },
+    {
+      "key": "unassigned",
+      "name": "Calves Not Assigned",
+      "href": "/sensehub/unassigned",
+      "link": "Open calves not assigned",
+      "icon": "tag",
+    },
+    {
+      "key": "tags-to-remove",
+      "name": "Tags To Remove",
+      "href": "/sensehub/tags-to-remove",
+      "link": "Open tags to remove",
+      "icon": "tag-off",
+    },
+    {
+      "key": "reports",
+      "name": "Reports",
+      "href": "/sensehub/reports",
+      "link": "Open all reports",
+      "icon": "list",
+    },
+  ] %}
+  <div class="sh-widgets" id="sensehub-dashboard">
+    {% for w in widgets %}
+    <article class="sh-widget status-loading" data-widget="{{ w.key }}" aria-labelledby="sh-widget-{{ w.key }}-name" aria-busy="true">
+      <a class="sh-widget-head" href="{{ w.href }}">
+        <span class="widget-icon" aria-hidden="true">
+          {% if w.icon == "clipboard" %}
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+            <rect x="13" y="2.2" width="6" height="3.4" rx="1"/>
+            <path d="M12.2 5.6 h7.6 l1.8 3.6 v15.2 a3 3 0 0 1 -3 3 h-5.2 a3 3 0 0 1 -3 -3 V9.2 Z"/>
+            <path d="M12.2 9.4 h7.6"/>
+            <path d="M14.6 14.2 h2.8"/>
+            <path d="M14.6 18.4 h2.8"/>
+          </svg>
+          {% elif w.icon == "syringe" %}
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+            <path d="M22.5 4.5 l5 5"/>
+            <path d="M25 7 l-3.5 3.5"/>
+            <path d="M21.5 10.5 l-12 12 -4-4 12-12 Z"/>
+            <path d="M5.5 26.5 l4-4"/>
+            <path d="M12.5 15.5 l2 2"/>
+            <path d="M15.5 12.5 l2 2"/>
+          </svg>
+          {% elif w.icon == "chart" %}
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+            <path d="M4.5 26.5 h23"/>
+            <path d="M4.5 26.5 V5"/>
+            <path d="M8 21 l5.5-6 4.5 4 8-9.5"/>
+            <path d="M21.5 9.5 h4.5 v4.5"/>
+          </svg>
+          {% elif w.icon == "tag" %}
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+            <path d="M4.5 6.5 v8.2 l12.8 12.8 10.2-10.2 L14.7 4.5 H6.5 a2 2 0 0 0 -2 2 Z"/>
+            <circle cx="10.5" cy="10.5" r="2"/>
+            <path d="M24 4.5 v6"/>
+            <path d="M21 7.5 h6"/>
+          </svg>
+          {% elif w.icon == "tag-off" %}
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+            <path d="M4.5 6.5 v8.2 l12.8 12.8 10.2-10.2 L14.7 4.5 H6.5 a2 2 0 0 0 -2 2 Z"/>
+            <circle cx="10.5" cy="10.5" r="2"/>
+            <path d="M14.5 17.5 l5 5"/>
+            <path d="M19.5 17.5 l-5 5"/>
+          </svg>
+          {% else %}
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+            <rect x="5" y="4.5" width="22" height="23" rx="2.2"/>
+            <path d="M10 11 h12"/>
+            <path d="M10 16 h12"/>
+            <path d="M10 21 h8"/>
+          </svg>
+          {% endif %}
+        </span>
+        <h2 class="sh-widget-name" id="sh-widget-{{ w.key }}-name">{{ w.name }}</h2>
+      </a>
+      <div class="sh-widget-headline" aria-live="polite">
+        <p class="sh-widget-value" data-role="value">—</p>
+        <p class="sh-widget-label" data-role="label"></p>
+      </div>
+      <p class="sh-widget-meta" data-role="meta"></p>
+      <div class="sh-widget-body" data-role="body">
+        <span class="sh-skeleton"></span>
+        <span class="sh-skeleton"></span>
+      </div>
+      <div class="sh-widget-foot">
+        <a class="sh-widget-link" href="{{ w.href }}">{{ w.link }} &rarr;</a>
+        <button type="button" class="secondary sh-retry" data-role="retry" hidden>Retry</button>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const root = document.getElementById("sensehub-dashboard");
+  if (!root) return;
+  const TIMEOUT_MS = 45000;
+  const LIST_LIMIT = 5;
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[ch]);
+  }
+
+  function fmtInt(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.round(n).toLocaleString("en-GB") : "—";
+  }
+
+  function fmtWhen(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleString("en-GB", {
+      day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+    });
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return "";
+    const d = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function fmtHealth(value) {
+    const n = Number(value);
+    return value === null || value === undefined || !Number.isFinite(n) ? "—" : String(Math.round(n));
+  }
+
+  function fmtPct(value) {
+    const n = Number(value);
+    return value === null || value === undefined || !Number.isFinite(n) ? "—" : `${Math.round(n)}%`;
+  }
+
+  function countBy(items, key) {
+    const counts = new Map();
+    (items || []).forEach((item) => {
+      const name = item[key] || "Other";
+      counts.set(name, (counts.get(name) || 0) + 1);
+    });
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }
+
+  function listHtml(rows) {
+    return `<ul class="sh-list">${rows.map((row) => (
+      `<li><span class="sh-key">${esc(row.key)}</span><span class="sh-val${row.tone ? ` tone-${row.tone}` : ""}">${esc(row.val)}</span></li>`
+    )).join("")}</ul>`;
+  }
+
+  function chipsHtml(entries) {
+    return `<div class="sh-chips">${entries.map(([name, n]) => (
+      `<span class="sh-chip">${esc(name)} <b>${fmtInt(n)}</b></span>`
+    )).join("")}</div>`;
+  }
+
+  function stateHtml(message, isError) {
+    return `<p class="sh-state${isError ? " sh-state-error" : ""}">${esc(message)}</p>`;
+  }
+
+  function healthTone(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "";
+    if (n < 80) return "red";
+    if (n <= 84) return "yellow";
+    return "";
+  }
+
+  const renderers = {
+    youngstock: {
+      url: "/api/sensehub/youngstock?threshold=86",
+      render(data) {
+        const animals = data.animals || [];
+        const count = Number(data.count) || 0;
+        const lowest = [...animals]
+          .sort((a, b) => (Number(a.health_index) || 0) - (Number(b.health_index) || 0))
+          .slice(0, LIST_LIMIT);
+        return {
+          status: data.sampled_at ? (count ? "yellow" : "green") : "unknown",
+          value: fmtInt(count),
+          label: `calves at or below ${fmtHealth(data.threshold)}`,
+          meta: data.sampled_at
+            ? `Latest sample ${[data.slot, fmtWhen(data.sampled_at)].filter(Boolean).join(" · ")}`
+            : "",
+          body: !data.sampled_at
+            ? stateHtml("No SenseHub health samples imported yet.")
+            : count
+              ? listHtml(lowest.map((a) => ({
+                  key: a.etag4 || a.animal_id,
+                  val: `HI ${fmtHealth(a.health_index)}${a.age_days != null ? ` · ${fmtInt(a.age_days)}d old` : ""}`,
+                  tone: healthTone(a.health_index),
+                })))
+              : stateHtml("No calves at or below that health index."),
+        };
+      },
+    },
+    "recently-treated": {
+      url: "/api/sensehub/youngstock?threshold=100&treated_within_days=7",
+      render(data) {
+        const animals = data.animals || [];
+        const count = Number(data.count) || 0;
+        const recent = [...animals]
+          .sort((a, b) => (Number(a.days_since_last_treatment) || 0) - (Number(b.days_since_last_treatment) || 0))
+          .slice(0, LIST_LIMIT);
+        const lowCount = animals.filter((a) => Number(a.health_index) < 80).length;
+        return {
+          status: "unknown",
+          value: fmtInt(count),
+          label: "treated in the last 7 days",
+          meta: lowCount ? `${fmtInt(lowCount)} still below 80 health index` : "",
+          body: count
+            ? listHtml(recent.map((a) => {
+                const days = Number(a.days_since_last_treatment);
+                const when = days === 0 ? "today" : days === 1 ? "1 day ago" : `${fmtInt(days)} days ago`;
+                return {
+                  key: a.etag4 || a.animal_id,
+                  val: `HI ${fmtHealth(a.health_index)} · ${when}`,
+                  tone: healthTone(a.health_index),
+                };
+              }))
+            : stateHtml("No calves treated in the last 7 days."),
+        };
+      },
+    },
+    "treatment-outcomes": {
+      url: "/api/sensehub/treatment-outcomes",
+      render(data) {
+        const summary = data.summary || [];
+        const total = summary.find((row) => row.product === "total") || (summary.length === 1 ? summary[0] : null);
+        const products = summary.filter((row) => row.product !== "total");
+        const episodes = Number(data.episode_count) || 0;
+        const unrecovered = (data.unrecovered || []).length;
+        const range = data.date_from && data.date_to ? `${fmtDate(data.date_from)} – ${fmtDate(data.date_to)}` : "";
+        let body;
+        if (!episodes) {
+          body = stateHtml("No treatment episodes with health scores in this period.");
+        } else {
+          const bars = products.map((row) => {
+            const pct = Number(row.recovered_by_day_14_pct);
+            const width = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+            return `<div class="sh-bar-row" title="${esc(row.label)}: ${fmtInt(row.recovered_by_day_14)} of ${fmtInt(row.recovered_by_day_14_eligible)} recovered by day 14">
+              <span class="sh-bar-label">${esc(row.label)} <span class="muted">(${fmtInt(row.episodes)})</span></span>
+              <span class="sh-bar-track"><span class="sh-bar-fill" style="width:${width}%"></span></span>
+              <span class="sh-bar-pct">${fmtPct(row.recovered_by_day_14_pct)}</span>
+            </div>`;
+          }).join("");
+          body = `<p class="sh-widget-meta" style="margin-bottom:0.35rem">Recovered by day 14</p><div class="sh-bars">${bars}</div>`;
+          if (unrecovered) {
+            body += `<p class="sh-widget-meta" style="margin-top:0.5rem"><b>${fmtInt(unrecovered)}</b> not recovered after 14 days</p>`;
+          }
+        }
+        return {
+          status: "unknown",
+          value: fmtInt(episodes),
+          label: "treatment episodes",
+          meta: [
+            range,
+            total ? `${fmtPct(total.recovered_by_day_14_pct)} recovered by day 14` : "",
+            total && total.relapsed_eligible ? `${fmtPct(total.relapsed_pct)} relapsed` : "",
+          ].filter(Boolean).join(" · "),
+          body,
+        };
+      },
+    },
+    unassigned: {
+      url: "/api/sensehub/unassigned",
+      render(data) {
+        const count = Number(data.count) || 0;
+        return {
+          status: count ? "yellow" : "green",
+          value: fmtInt(count),
+          label: data.pen ? `calves in pen ${data.pen} not on SenseHub` : "calves not on SenseHub",
+          meta: "",
+          body: count
+            ? chipsHtml(countBy(data.animals, "reason"))
+            : stateHtml("Every calf is assigned to a SenseHub tag."),
+        };
+      },
+    },
+    "tags-to-remove": {
+      url: "/api/sensehub/tags-to-remove",
+      render(data) {
+        const count = Number(data.count) || 0;
+        return {
+          status: count ? "yellow" : "green",
+          value: fmtInt(count),
+          label: "tags to remove",
+          meta: data.updated_at ? `Updated ${fmtWhen(data.updated_at)}` : "",
+          body: count
+            ? chipsHtml(countBy(data.animals, "reason"))
+            : stateHtml("No SenseHub tags need removing."),
+        };
+      },
+    },
+    reports: {
+      url: "/api/sensehub",
+      render(data) {
+        const reports = data.reports || [];
+        const reportCount = reports.length;
+        const importStatus = data.import_status || {};
+        let body;
+        if (!reportCount) {
+          body = stateHtml(data.configured ? "No SenseHub reports imported yet." : "SenseHub is not configured.", !data.configured);
+        } else {
+          const ordered = reports
+            .filter((r) => r.priority)
+            .concat(reports.filter((r) => !r.priority))
+            .slice(0, LIST_LIMIT);
+          body = listHtml(ordered.map((r) => ({
+            key: r.title || r.report_name,
+            val: `${fmtInt(r.row_count)} rows`,
+          })));
+        }
+        if (importStatus.status === "running") {
+          body = stateHtml(importStatus.message || "Import running…") + body;
+        } else if (importStatus.status === "error" && importStatus.message) {
+          body = stateHtml(`Last import failed: ${importStatus.message}`, true) + body;
+        }
+        return {
+          status: importStatus.status === "error" ? "red" : "unknown",
+          value: fmtInt(reportCount),
+          label: "reports stored",
+          meta: data.latest_import ? `Last import ${fmtWhen(data.latest_import)}` : "Never imported",
+          body,
+        };
+      },
+    },
+  };
+
+  async function fetchJson(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail ? String(data.detail) : `Request failed (${res.status})`);
+      }
+      return data;
+    } catch (err) {
+      if (err && err.name === "AbortError") throw new Error("Timed out waiting for SenseHub data.");
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function setStatus(widget, status) {
+    Array.from(widget.classList)
+      .filter((cls) => cls.startsWith("status-"))
+      .forEach((cls) => widget.classList.remove(cls));
+    widget.classList.add(`status-${status || "unknown"}`);
+  }
+
+  async function loadWidget(widget) {
+    const key = widget.dataset.widget;
+    const renderer = renderers[key];
+    if (!renderer) return;
+    const valueEl = widget.querySelector('[data-role="value"]');
+    const labelEl = widget.querySelector('[data-role="label"]');
+    const metaEl = widget.querySelector('[data-role="meta"]');
+    const bodyEl = widget.querySelector('[data-role="body"]');
+    const retryEl = widget.querySelector('[data-role="retry"]');
+    setStatus(widget, "loading");
+    widget.setAttribute("aria-busy", "true");
+    retryEl.hidden = true;
+    valueEl.textContent = "—";
+    labelEl.textContent = "";
+    metaEl.textContent = "";
+    bodyEl.innerHTML = '<span class="sh-skeleton"></span><span class="sh-skeleton"></span>';
+    try {
+      const data = await fetchJson(renderer.url);
+      const view = await renderer.render(data);
+      valueEl.textContent = view.value;
+      labelEl.textContent = view.label;
+      metaEl.textContent = view.meta || "";
+      bodyEl.innerHTML = view.body || "";
+      setStatus(widget, view.status);
+    } catch (err) {
+      setStatus(widget, "error");
+      valueEl.textContent = "—";
+      labelEl.textContent = "";
+      bodyEl.innerHTML = stateHtml(`Couldn't load: ${(err && err.message) || "unknown error"}`, true);
+      retryEl.hidden = false;
+    } finally {
+      widget.setAttribute("aria-busy", "false");
+    }
+  }
+
+  root.querySelectorAll("[data-widget]").forEach((widget) => {
+    widget.querySelector('[data-role="retry"]').addEventListener("click", () => loadWidget(widget));
+    loadWidget(widget);
+  });
+})();
+</script>
+{% endblock %}
