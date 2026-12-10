@@ -18,10 +18,13 @@ from app.services.cropping_forecasts import (
     create_crop_type,
     cropping_cost_totals,
     deactivate_crop_type,
+    even_month_percentages,
     future_budget_sources,
+    get_cost_month_allocation,
     get_cropping_forecast,
     line_costs,
     list_cropping_forecasts,
+    save_cost_month_allocation,
     save_cropping_forecast,
     seed_crop_types_if_empty,
     update_crop_type,
@@ -111,6 +114,102 @@ def test_cropping_cost_index_is_per_farm_monthly(db: Session) -> None:
     # Combined total would be 150 chemical/month; neither farm cell holds that.
     assert index[("CM", april)]["chemical"] != 150.0
     assert index[("GAD", april)]["chemical"] != 150.0
+
+
+def test_cost_month_allocation_overrides_even_split(db: Session) -> None:
+    seed_crop_types_if_empty(db)
+    maize = next(
+        row
+        for row in get_cropping_forecast(db, fiscal_year=2027, farm="CM")["rows"]
+        if row["name"] == "Maize"
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 100,
+                "cut_percentages": [100],
+                "chemical_cost_per_acre": 12,
+            }
+        ],
+        user_id=None,
+    )
+    # Annual chemical = 1200. Custom: 50% Apr, 50% May, rest 0.
+    percentages = [0.0] * 12
+    percentages[0] = 50.0
+    percentages[1] = 50.0
+    saved = save_cost_month_allocation(
+        db,
+        fiscal_year=2027,
+        farm="CM",
+        category="chemical",
+        percentages=percentages,
+        user_id=1,
+    )
+    assert saved["custom"] is True
+    assert saved["months"][0]["label"] == "Apr-26"
+    assert saved["months"][0]["percent"] == 50.0
+
+    listed = list_cropping_forecasts(db, fiscal_year=2027)
+    assert listed["cost_month_allocations"]["CM"] == ["chemical"]
+    assert listed["cost_month_allocations"]["GAD"] == []
+
+    index = build_cropping_cost_index(db, fiscal_year=2027)
+    april = dt.date(2026, 4, 1)
+    may = dt.date(2026, 5, 1)
+    june = dt.date(2026, 6, 1)
+    assert index[("CM", april)]["chemical"] == 600.0
+    assert index[("CM", may)]["chemical"] == 600.0
+    assert index[("CM", june)]["chemical"] == 0.0
+    # No custom allocation → still even ÷12
+    default = get_cost_month_allocation(
+        db, fiscal_year=2027, farm="GAD", category="fertiliser"
+    )
+    assert default["custom"] is False
+    assert [month["percent"] for month in default["months"]] == even_month_percentages(12)
+
+
+def test_copy_year_includes_cost_month_allocations(db: Session) -> None:
+    seed_crop_types_if_empty(db)
+    maize = next(
+        row
+        for row in get_cropping_forecast(db, fiscal_year=2027, farm="CM")["rows"]
+        if row["name"] == "Maize"
+    )
+    save_cropping_forecast(
+        db,
+        fiscal_year=2027,
+        farm="CM",
+        rows=[
+            {
+                "crop_type_id": maize["crop_type_id"],
+                "acres": 10,
+                "cut_percentages": [100],
+                "seed_cost_per_acre": 5,
+            }
+        ],
+        user_id=None,
+    )
+    percentages = [0.0] * 12
+    percentages[0] = 100.0
+    save_cost_month_allocation(
+        db,
+        fiscal_year=2027,
+        farm="CM",
+        category="seed",
+        percentages=percentages,
+        user_id=None,
+    )
+    copy_cropping_forecast_year(db, from_year=2027, to_year=2028, user_id=None)
+    copied = get_cost_month_allocation(
+        db, fiscal_year=2028, farm="CM", category="seed"
+    )
+    assert copied["custom"] is True
+    assert copied["months"][0]["percent"] == 100.0
+    assert copied["months"][0]["label"] == "Apr-27"
 
 
 def test_seed_crop_types_once(db: Session) -> None:

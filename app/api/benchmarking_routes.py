@@ -47,8 +47,10 @@ from app.services.cash_requirements import (
 from app.services.cropping_forecasts import (
     create_crop_type,
     deactivate_crop_type,
+    get_cost_month_allocation,
     get_cropping_forecast,
     list_cropping_forecasts,
+    save_cost_month_allocation,
     save_cropping_forecast,
     update_crop_type,
 )
@@ -1280,6 +1282,13 @@ class SaveCroppingForecastBody(BaseModel):
     rows: list[CroppingForecastRowBody] = Field(default_factory=list)
 
 
+class SaveCroppingCostMonthAllocationBody(BaseModel):
+    fiscal_year: int
+    farm: str
+    category: str
+    percentages: list[float] = Field(default_factory=list)
+
+
 @router.get("/cropping/forecasts")
 def api_get_cropping_forecast(
     fiscal_year: int = Query(...),
@@ -1307,6 +1316,44 @@ def api_save_cropping_forecast(
             fiscal_year=body.fiscal_year,
             farm=body.farm,
             rows=[row.model_dump() for row in body.rows],
+            user_id=user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/cropping/cost-month-allocations")
+def api_get_cropping_cost_month_allocation(
+    fiscal_year: int = Query(...),
+    farm: str = Query(...),
+    category: str = Query(...),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_page(PAGE_BENCHMARKING)),
+):
+    try:
+        return get_cost_month_allocation(
+            db,
+            fiscal_year=fiscal_year,
+            farm=farm,
+            category=category,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/cropping/cost-month-allocations")
+def api_save_cropping_cost_month_allocation(
+    body: SaveCroppingCostMonthAllocationBody,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+):
+    try:
+        return save_cost_month_allocation(
+            db,
+            fiscal_year=body.fiscal_year,
+            farm=body.farm,
+            category=body.category,
+            percentages=body.percentages,
             user_id=user.id,
         )
     except ValueError as exc:

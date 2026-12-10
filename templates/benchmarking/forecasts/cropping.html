@@ -118,6 +118,19 @@
       background: #f1f5f9;
       font-weight: 600;
     }
+    .crop-table tfoot td.cost-alloc-cell {
+      background: #fef08a;
+      color: #713f12;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .crop-table tfoot td.cost-alloc-cell:hover {
+      background: #fde047;
+    }
+    .crop-table tfoot td.cost-alloc-cell.is-custom {
+      box-shadow: inset 0 0 0 2px #ca8a04;
+    }
     .crop-table .sticky-col {
       position: sticky;
       left: 0;
@@ -245,6 +258,39 @@
       margin-top: 0.85rem;
     }
     .cuts-modal-error { color: #b91c1c; font-size: 0.8rem; margin: 0.45rem 0 0; }
+    .month-alloc-modal-body { width: min(22rem, 100%); }
+    .month-alloc-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      max-height: min(55vh, 28rem);
+      overflow: auto;
+    }
+    .month-alloc-row {
+      display: grid;
+      grid-template-columns: 4.5rem 5.5rem auto;
+      gap: 0.4rem;
+      align-items: center;
+      font-size: 0.82rem;
+    }
+    .month-alloc-row input {
+      width: 100%;
+      margin: 0;
+      padding: 0.2rem 0.35rem;
+      font-size: 0.82rem;
+      text-align: right;
+      box-sizing: border-box;
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    .month-alloc-sum {
+      margin: 0.75rem 0 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .month-alloc-sum.warn { color: #b45309; }
 {% endblock %}
 
 {% block content %}
@@ -257,8 +303,8 @@
       Expected DM (t) is tonnes of dry matter per acre cut. t DM total is acres cut × that figure.
       Chemical, fertiliser, seed, sundries and harvest totals can be mapped in Financial Forecasts
       (Heading mappings → Cropping Forecasts). Each farm keeps its own costs — Cwrt Malle and
-      Green Acre Dairy are never combined. Mapped rows refill on Monthly Budget via
-      <strong>Refresh from data sources</strong> (annual £ spread evenly across the year).
+      Green Acre Dairy are never combined. Click a yellow Total-row £ cell to set the monthly %
+      split used by <strong>Refresh from data sources</strong> (even ÷12 until you save one).
       Adding a new financial year copies each farm’s cropping plan from the previous year.
     </p>
 
@@ -313,6 +359,21 @@
     </div>
   </div>
 
+  <div id="month-alloc-modal" class="cuts-modal" hidden>
+    <div class="cuts-modal-backdrop" data-month-alloc-close></div>
+    <div class="cuts-modal-body month-alloc-modal-body" role="dialog" aria-modal="true" aria-labelledby="month-alloc-title">
+      <h3 id="month-alloc-title">Monthly %</h3>
+      <p class="muted cuts-modal-note" id="month-alloc-note"></p>
+      <div class="month-alloc-rows" id="month-alloc-rows"></div>
+      <p class="month-alloc-sum" id="month-alloc-sum"></p>
+      <p class="cuts-modal-error" id="month-alloc-error" hidden></p>
+      <div class="cuts-modal-actions">
+        <button type="button" data-month-alloc-close>Cancel</button>
+        <button type="button" id="month-alloc-save">Save</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
     const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
@@ -326,6 +387,15 @@
     let loadToken = 0;
     let savingFarms = new Set();
     let farmDataByCode = {};
+    let costMonthAllocations = {};
+    const COST_CATEGORIES = ['chemical', 'fertiliser', 'seed', 'sundries', 'harvest'];
+    const COST_CATEGORY_LABELS = {
+      chemical: 'Chemical £',
+      fertiliser: 'Fertiliser £',
+      seed: 'Seed £',
+      sundries: 'Sundries £',
+      harvest: 'Harvest £',
+    };
 
     const storedYear = sessionStorage.getItem('cropping-forecast-year');
     if (storedYear && [...yearSelect.options].some((opt) => opt.value === storedYear)) {
@@ -408,7 +478,14 @@
           </tr>`;
     }
 
-    function totalCells(prefix) {
+    function totalCells(prefix, options) {
+      const allocatable = !!(options && options.allocatable);
+      const costCell = (key) => {
+        if (!allocatable) {
+          return `<td class="num" data-${prefix}="${key}"></td>`;
+        }
+        return `<td class="num cost-alloc-cell" data-${prefix}="${key}" data-cost-category="${key}" title="Set monthly % for Financial Forecasts" role="button" tabindex="0"></td>`;
+      };
       return `<td class="sticky-col">Total</td>
             <td></td>
             <td class="num" data-${prefix}="acres"></td>
@@ -420,11 +497,11 @@
             <td></td>
             <td></td>
             <td></td>
-            <td class="num" data-${prefix}="chemical"></td>
-            <td class="num" data-${prefix}="fertiliser"></td>
-            <td class="num" data-${prefix}="seed"></td>
-            <td class="num" data-${prefix}="sundries"></td>
-            <td class="num" data-${prefix}="harvest"></td>
+            ${costCell('chemical')}
+            ${costCell('fertiliser')}
+            ${costCell('seed')}
+            ${costCell('sundries')}
+            ${costCell('harvest')}
             <td class="num" data-${prefix}="variable"></td>`;
     }
 
@@ -438,7 +515,7 @@
         <tbody data-role="crop-body"></tbody>
         <tfoot>
           <tr>
-            ${totalCells('total')}
+            ${totalCells('total', { allocatable: true })}
             ${removeFoot}
           </tr>
         </tfoot>
@@ -693,8 +770,24 @@
       applyTotals(block, data.totals || {});
     }
 
+    function markCustomAllocCells(block, farm) {
+      if (!block) return;
+      const custom = new Set((costMonthAllocations[farm] || []));
+      COST_CATEGORIES.forEach((category) => {
+        const cell = block.querySelector(`[data-cost-category="${category}"]`);
+        if (!cell) return;
+        cell.classList.toggle('is-custom', custom.has(category));
+        cell.title = custom.has(category)
+          ? 'Custom monthly % saved — click to edit'
+          : 'Set monthly % for Financial Forecasts (even ÷12 until saved)';
+      });
+    }
+
     function applyTotals(block, totals) {
       fillTotals(block, 'total', totals || {});
+      if (block && block.dataset.farm) {
+        markCustomAllocCells(block, block.dataset.farm);
+      }
     }
 
     function applyCalcs(data) {
@@ -797,6 +890,7 @@
       }
       const farms = data.farms || [];
       farmDataByCode = {};
+      costMonthAllocations = data.cost_month_allocations || {};
       ensureFarmBlocks(farms);
       farms.forEach(renderFarm);
       refreshAllFarmsTotals({
@@ -976,6 +1070,14 @@
     });
 
     farmSectionsEl.addEventListener('click', async (event) => {
+      const allocCell = event.target.closest('[data-cost-category]');
+      if (allocCell) {
+        const block = allocCell.closest('.farm-block');
+        if (block) {
+          openMonthAllocModal(block.dataset.farm, allocCell.dataset.costCategory);
+        }
+        return;
+      }
       const cutsButton = event.target.closest('[data-action="cuts"]');
       if (cutsButton) {
         openCutsModal(cutsButton.closest('tr'));
@@ -999,6 +1101,17 @@
       }
       await load();
       setStatus('Removed', 'ok');
+    });
+
+    farmSectionsEl.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const allocCell = event.target.closest('[data-cost-category]');
+      if (!allocCell) return;
+      event.preventDefault();
+      const block = allocCell.closest('.farm-block');
+      if (block) {
+        openMonthAllocModal(block.dataset.farm, allocCell.dataset.costCategory);
+      }
     });
 
     const addButton = document.getElementById('add-crop');
@@ -1165,11 +1278,153 @@
       if (block) scheduleSave(block.dataset.farm);
     });
 
+    const monthAllocModal = document.getElementById('month-alloc-modal');
+    const monthAllocRowsEl = document.getElementById('month-alloc-rows');
+    const monthAllocErrorEl = document.getElementById('month-alloc-error');
+    const monthAllocSumEl = document.getElementById('month-alloc-sum');
+    let monthAllocTarget = null;
+
     cutsModal.addEventListener('click', (event) => {
       if (event.target.closest('[data-cuts-close]')) closeCutsModal();
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !cutsModal.hidden) closeCutsModal();
+      if (event.key !== 'Escape') return;
+      if (!cutsModal.hidden) closeCutsModal();
+      if (!monthAllocModal.hidden) closeMonthAllocModal();
+    });
+
+    function showMonthAllocError(message) {
+      monthAllocErrorEl.hidden = !message;
+      monthAllocErrorEl.textContent = message || '';
+    }
+
+    function readMonthAllocInputs() {
+      return [...monthAllocRowsEl.querySelectorAll('[data-month-percent]')].map((input) => {
+        const text = input.value.trim();
+        return text === '' ? 0 : Number(text);
+      });
+    }
+
+    function updateMonthAllocSum() {
+      const percentages = readMonthAllocInputs();
+      const total = percentages.reduce((sum, value) => sum + (Number(value) || 0), 0);
+      const rounded = Math.round(total * 100) / 100;
+      monthAllocSumEl.textContent = 'Total ' + qty(rounded, 2) + '%';
+      monthAllocSumEl.classList.toggle('warn', Math.abs(rounded - 100) > 0.05);
+    }
+
+    function renderMonthAllocRows(months) {
+      const disabled = CAN_EDIT ? '' : ' disabled';
+      monthAllocRowsEl.innerHTML = (months || []).map((month) => {
+        return `<label class="month-alloc-row">
+          <span>${esc(month.label)}</span>
+          <input type="number" min="0" max="100" step="any" data-month-percent value="${inputValue(month.percent)}"${disabled}>
+          <span>%</span>
+        </label>`;
+      }).join('');
+      updateMonthAllocSum();
+    }
+
+    async function openMonthAllocModal(farm, category) {
+      if (!farm || !COST_CATEGORIES.includes(category)) return;
+      monthAllocTarget = { farm, category };
+      const farmHeading = farmBlock(farm)?.querySelector('h2');
+      const farmLabel = (farmHeading && farmHeading.textContent.trim()) || farm;
+      const categoryLabel = COST_CATEGORY_LABELS[category] || category;
+      document.getElementById('month-alloc-title').textContent =
+        farmLabel + ' — ' + categoryLabel;
+      document.getElementById('month-alloc-note').textContent =
+        'Share of this farm’s annual ' + categoryLabel +
+        ' across FY ' + fiscalYear + ' (Apr–Mar). Must total 100%. Until saved, Financial Forecasts uses even ÷12.';
+      document.getElementById('month-alloc-save').hidden = !CAN_EDIT;
+      showMonthAllocError('');
+      monthAllocRowsEl.innerHTML = '<p class="muted" style="margin:0">Loading…</p>';
+      monthAllocModal.hidden = false;
+      try {
+        const params = new URLSearchParams({
+          fiscal_year: fiscalYear,
+          farm,
+          category,
+        });
+        const res = await fetch('/api/benchmarking/cropping/cost-month-allocations?' + params);
+        const data = await res.json().catch(() => ({}));
+        if (
+          !monthAllocTarget ||
+          monthAllocTarget.farm !== farm ||
+          monthAllocTarget.category !== category
+        ) {
+          return;
+        }
+        if (!res.ok) throw new Error(errorMessage(data, 'Could not load monthly %'));
+        renderMonthAllocRows(data.months || []);
+        const first = monthAllocRowsEl.querySelector('input');
+        if (first && CAN_EDIT) first.focus();
+      } catch (err) {
+        showMonthAllocError(err.message || 'Could not load monthly %');
+      }
+    }
+
+    function closeMonthAllocModal() {
+      monthAllocModal.hidden = true;
+      monthAllocTarget = null;
+    }
+
+    monthAllocRowsEl.addEventListener('input', () => {
+      const percentages = readMonthAllocInputs();
+      if (percentages.some((value) => !Number.isFinite(value) || value < 0 || value > 100)) {
+        showMonthAllocError('Each month must be from 0 to 100%');
+        updateMonthAllocSum();
+        return;
+      }
+      showMonthAllocError('');
+      updateMonthAllocSum();
+    });
+
+    document.getElementById('month-alloc-save').addEventListener('click', async () => {
+      if (!monthAllocTarget || !CAN_EDIT) return;
+      const percentages = readMonthAllocInputs();
+      if (percentages.some((value) => !Number.isFinite(value) || value < 0 || value > 100)) {
+        showMonthAllocError('Each month must be from 0 to 100%');
+        return;
+      }
+      const total = Math.round(
+        percentages.reduce((sum, value) => sum + value, 0) * 100
+      ) / 100;
+      if (Math.abs(total - 100) > 0.05) {
+        showMonthAllocError('Month percentages must add up to 100% (currently ' + total + '%)');
+        return;
+      }
+      showMonthAllocError('');
+      setStatus('Saving…');
+      try {
+        const res = await fetch('/api/benchmarking/cropping/cost-month-allocations', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fiscal_year: Number(fiscalYear),
+            farm: monthAllocTarget.farm,
+            category: monthAllocTarget.category,
+            percentages,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(errorMessage(data, 'Could not save monthly %'));
+        const farm = monthAllocTarget.farm;
+        const category = monthAllocTarget.category;
+        const current = new Set(costMonthAllocations[farm] || []);
+        current.add(category);
+        costMonthAllocations[farm] = COST_CATEGORIES.filter((key) => current.has(key));
+        markCustomAllocCells(farmBlock(farm), farm);
+        closeMonthAllocModal();
+        setStatus('Saved monthly %', 'ok');
+      } catch (err) {
+        showMonthAllocError(err.message || 'Could not save monthly %');
+        setStatus(err.message || 'Could not save monthly %', 'err');
+      }
+    });
+
+    monthAllocModal.addEventListener('click', (event) => {
+      if (event.target.closest('[data-month-alloc-close]')) closeMonthAllocModal();
     });
 
     load();
