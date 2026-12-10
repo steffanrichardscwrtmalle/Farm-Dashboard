@@ -1694,6 +1694,8 @@ class FinancialForecastLine(Base):
     )
     farm: Mapped[str] = mapped_column(String(8), index=True)
     amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # True when the amount was written by a data-source refill (not typed by a user).
+    source_filled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     updated_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )

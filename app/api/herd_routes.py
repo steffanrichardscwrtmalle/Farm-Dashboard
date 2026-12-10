@@ -22,10 +22,20 @@ from app.services.genomic_import import (
 from app.services.herd_birth_import import import_herd_births
 from app.services.herd_events_import import import_cow_events
 from app.config import IS_PRODUCTION
+from app.services.financial_autorefresh import queue_refill_after_herd_import
 from app.services.herd_inventory_import import import_herd_inventory
 from app.services.offline_refresh_all import refresh_all_cron_jobs
 
 router = APIRouter(prefix="/api/herd")
+
+
+def _queue_budget_refill(result: dict, db: Session) -> dict:
+    if result.get("farms_imported"):
+        try:
+            queue_refill_after_herd_import(db)
+        except Exception:  # noqa: BLE001 - never fail an import over the budget refill
+            pass
+    return result
 
 
 def _import_error_handler(exc: Exception) -> HTTPException:
@@ -59,7 +69,7 @@ def api_import_cow_events(
     _: None = Depends(require_import_or_action(ACTION_HERD_IMPORT)),
 ):
     try:
-        return import_cow_events(db)
+        return _queue_budget_refill(import_cow_events(db), db)
     except (FileNotFoundError, ValueError) as exc:
         raise _import_error_handler(exc) from exc
 
@@ -92,7 +102,7 @@ def api_import_herd_inventory(
 ):
     """Import CM/GAD inventory CSVs (inventory cron / DC305 sync on CTS Reconcile)."""
     try:
-        return import_herd_inventory(db)
+        return _queue_budget_refill(import_herd_inventory(db), db)
     except (FileNotFoundError, ValueError) as exc:
         raise _import_error_handler(exc) from exc
 
@@ -116,7 +126,7 @@ def api_import_herd_births(
     _: None = Depends(require_import_or_action(ACTION_HERD_IMPORT)),
 ):
     try:
-        return import_herd_births(db)
+        return _queue_budget_refill(import_herd_births(db), db)
     except (FileNotFoundError, ValueError) as exc:
         raise _import_error_handler(exc) from exc
 

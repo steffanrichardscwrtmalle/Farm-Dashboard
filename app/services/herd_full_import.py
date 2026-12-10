@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.services.financial_autorefresh import refill_after_herd_import
 from app.services.genomic_import import import_genomic_results
 from app.services.graph_onedrive import graph_is_configured
 from app.services.herd_birth_import import import_herd_births
@@ -64,6 +65,12 @@ def refresh_herd_from_onedrive(
         "OneDrive herd refresh: accruals=%s", accruals.get("rows_written")
     )
 
+    logger.info("OneDrive herd refresh: refilling Monthly Budget")
+    budget_refill = refill_after_herd_import(db)
+    logger.info(
+        "OneDrive herd refresh: budget cells updated=%s", budget_refill.get("updated")
+    )
+
     genomics: dict[str, Any] | None = None
     if include_genomics:
         logger.info("OneDrive herd refresh: starting genomics")
@@ -75,6 +82,7 @@ def refresh_herd_from_onedrive(
 
     return {
         "ok": True,
+        "budget_refill": budget_refill,
         "events": {
             "rows_imported": events.get("rows_imported"),
             "farm_counts": events.get("farm_counts"),
