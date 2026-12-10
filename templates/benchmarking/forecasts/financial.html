@@ -236,13 +236,37 @@
       border-radius: 6px;
       padding: 0.5rem 0.65rem;
     }
-    .grid-table-wrap {
-      flex: 1;
-      min-height: 0;
-      max-height: calc(100vh - 11rem);
-      overflow: auto;
+    /* The header lives in its own table outside the horizontal scroller, because
+       position: sticky cannot escape an overflow container; scrollLeft is synced in JS. */
+    .grid-head-wrap {
+      position: sticky;
+      top: var(--grid-sticky-top, 0px);
+      z-index: 6;
+      overflow: hidden;
       border: 1px solid var(--border);
+      border-bottom: 0;
+      background: var(--card);
     }
+    .grid-table-wrap {
+      overflow-x: auto;
+      overflow-y: hidden;
+      border: 1px solid var(--border);
+      border-top: 0;
+      scrollbar-width: none;
+    }
+    .grid-table-wrap::-webkit-scrollbar { display: none; }
+    .grid-hscroll {
+      position: sticky;
+      bottom: 0;
+      z-index: 6;
+      overflow-x: auto;
+      overflow-y: hidden;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-top: 0;
+    }
+    .grid-hscroll[hidden] { display: none; }
+    .grid-hscroll-inner { height: 1px; }
     .grid-table {
       border-collapse: separate;
       border-spacing: 0;
@@ -1010,12 +1034,17 @@
       <p class="muted" style="margin:0;font-size:0.8rem">Changes save automatically. Rows linked to a data source are read-only. Milk Sales updates when livestock milk price is saved; use <strong>Refresh from data sources</strong> to refill linked headings for this year and next, for CM and GAD. Right-click a heading to copy last year’s budget. Drag across month cells to see Count, Sum and Average.</p>
 
       <div class="grid-panel">
+        <div class="grid-head-wrap" id="forecast-grid-head-wrap">
+          <table class="grid-table" id="forecast-grid-head-table">
+            <thead id="forecast-grid-head"></thead>
+          </table>
+        </div>
         <div class="grid-table-wrap">
           <table class="grid-table" id="forecast-grid">
-            <thead id="forecast-grid-head"></thead>
           <tbody id="forecast-grid-body"></tbody>
         </table>
       </div>
+        <div class="grid-hscroll" id="forecast-grid-hscroll" hidden><div class="grid-hscroll-inner"></div></div>
       </div>
 
       <div class="summary-wrap" id="profit-summary-wrap">
@@ -2043,6 +2072,8 @@
         // Re-apply after summary rows exist so label width matches sticky cols.
         updateStickyLabelOffsets();
         bindSummaryScrollSync();
+        bindGridScrollLayout();
+        updateGridScrollLayout();
       });
     }
 
@@ -2227,11 +2258,47 @@
       ].join(''), s.monthDefs);
     }
 
+    function gridStickyTop() {
+      const bar = document.querySelector('.topbar');
+      if (!bar) return 0;
+      const pos = getComputedStyle(bar).position;
+      if (pos !== 'fixed' && pos !== 'sticky') return 0;
+      return Math.max(0, bar.getBoundingClientRect().bottom);
+    }
+
+    function updateGridScrollLayout() {
+      const wrap = document.querySelector('.grid-table-wrap');
+      const table = document.getElementById('forecast-grid');
+      const headWrap = document.getElementById('forecast-grid-head-wrap');
+      const hscroll = document.getElementById('forecast-grid-hscroll');
+      if (!wrap || !table || !headWrap || !hscroll || !table.offsetParent) return;
+      headWrap.style.setProperty('--grid-sticky-top', `${gridStickyTop()}px`);
+      const overflowing = wrap.scrollWidth > wrap.clientWidth + 1;
+      hscroll.hidden = !overflowing;
+      if (overflowing) hscroll.firstElementChild.style.width = `${wrap.scrollWidth}px`;
+      hscroll.scrollLeft = wrap.scrollLeft;
+      headWrap.scrollLeft = wrap.scrollLeft;
+    }
+
+    function bindGridScrollLayout() {
+      const table = document.getElementById('forecast-grid');
+      if (!table || table.dataset.scrollLayoutBound === '1') return;
+      table.dataset.scrollLayoutBound = '1';
+      window.addEventListener('resize', updateGridScrollLayout);
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(() => updateGridScrollLayout());
+        ro.observe(table);
+        ro.observe(document.querySelector('.grid-table-wrap'));
+      }
+    }
+
     function bindSummaryScrollSync() {
       const grid = document.querySelector('.grid-table-wrap');
       const summaries = [
         document.getElementById('profit-summary-wrap'),
         document.getElementById('cashflow-summary-wrap'),
+        document.getElementById('forecast-grid-head-wrap'),
+        document.getElementById('forecast-grid-hscroll'),
       ].filter(Boolean);
       if (!grid || !summaries.length || grid.dataset.summarySyncBound === '1') return;
       grid.dataset.summarySyncBound = '1';
@@ -2937,6 +3004,7 @@
       document.getElementById('section-comparison').hidden = section !== 'comparison';
       if (updateUrl) setPageTabInUrl(section);
       if (section === 'forecasts' && !forecastData) await loadForecasts();
+      if (section === 'forecasts') updateGridScrollLayout();
       if (section === 'comparison') await loadComparison();
     }
 
