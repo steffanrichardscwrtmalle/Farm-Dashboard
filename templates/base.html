@@ -368,6 +368,43 @@
     .home-btn:hover {
       background: #374151;
     }
+    /* Page reload for installed PWAs (standalone chrome has no browser refresh). */
+    .page-reload-btn {
+      display: none;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.45rem 0.65rem;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      line-height: 1;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .page-reload-btn .nav-icon {
+      font-size: 1.15rem;
+      line-height: 1;
+    }
+    .page-reload-btn:hover {
+      background: #eef2f6;
+    }
+    .page-reload-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+    @media (display-mode: standalone),
+           (display-mode: minimal-ui),
+           (display-mode: fullscreen),
+           (display-mode: window-controls-overlay) {
+      .page-reload-btn {
+        display: inline-flex;
+      }
+    }
     .refresh-all-btn {
       display: inline-flex;
       align-items: center;
@@ -461,7 +498,7 @@
       background: var(--accent);
       color: #fff;
     }
-    button:hover:not(.nav-group-toggle):not(.nav-supplier-toggle):not(.topbar-nav-btn):not(.home-btn):not(.refresh-all-btn) {
+    button:hover:not(.nav-group-toggle):not(.nav-supplier-toggle):not(.topbar-nav-btn):not(.home-btn):not(.refresh-all-btn):not(.page-reload-btn) {
       background: var(--accent-hover);
     }
     button.secondary { background: #4b5563; }
@@ -508,6 +545,12 @@
       .breadcrumb { display: none; }
       .home-btn,
       .refresh-all-status {
+        display: none;
+      }
+      .page-reload-btn {
+        padding: 0.28rem 0.4rem;
+      }
+      .page-reload-label {
         display: none;
       }
       .back-btn-label {
@@ -912,6 +955,10 @@
           </div>
         </div>
         <div class="topbar-actions">
+        <button type="button" class="page-reload-btn" id="page-reload-btn" title="Reload page" aria-label="Reload page">
+          <span class="nav-icon" aria-hidden="true">&#8635;</span>
+          <span class="page-reload-label">Refresh</span>
+        </button>
         {% if can_refresh_offline %}
         <span id="refresh-all-status" class="refresh-all-status" aria-live="polite"></span>
         <button type="button" class="refresh-all-btn" id="refresh-all-btn" title="Run every offline import (milk email, OneDrive herd, CTS)">
@@ -1347,6 +1394,21 @@
   {% endif %}
   <script src="/static/js/sortable-tables.js"></script>
   <script>
+  (() => {
+    const reloadBtn = document.getElementById("page-reload-btn");
+    if (reloadBtn) {
+      // iOS home-screen web apps set navigator.standalone without matching CSS display-mode in older WebKits.
+      if (window.navigator.standalone === true) {
+        reloadBtn.style.display = "inline-flex";
+      }
+      reloadBtn.addEventListener("click", () => {
+        if (reloadBtn.disabled) return;
+        reloadBtn.disabled = true;
+        // Full navigation reload; network-first service worker still applies.
+        window.location.reload();
+      });
+    }
+  })();
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
