@@ -407,6 +407,29 @@ def get_cropping_forecast(
     )
 
 
+def combine_farm_totals(farms: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sum per-farm totals into one non-editable all-farms summary.
+
+    Acres and £/DM totals are added. Average cuts is weighted by each farm's
+    acres, matching the per-farm footer rule.
+    """
+    totals = _empty_totals()
+    weighted_cuts = 0.0
+    weighted_acres = 0.0
+    for farm in farms:
+        farm_totals = farm.get("totals") or {}
+        _add_totals(totals, farm_totals)
+        acres = farm_totals.get("acres") or 0.0
+        cuts = farm_totals.get("average_cuts")
+        if acres and cuts is not None:
+            weighted_cuts += float(acres) * float(cuts)
+            weighted_acres += float(acres)
+    totals["average_cuts"] = (
+        round(weighted_cuts / weighted_acres, 2) if weighted_acres else None
+    )
+    return totals
+
+
 def list_cropping_forecasts(
     db: Session,
     *,
@@ -429,6 +452,7 @@ def list_cropping_forecasts(
     return {
         "fiscal_year": int(fiscal_year),
         "farms": farms,
+        "totals": combine_farm_totals(farms),
     }
 
 

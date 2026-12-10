@@ -66,6 +66,24 @@
       font-size: 0.95rem;
       font-weight: 700;
     }
+    .all-farms-total {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      min-height: 0;
+    }
+    .all-farms-total h2 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+    .all-farms-total .crop-table tbody td {
+      background: #f1f5f9;
+      font-weight: 600;
+    }
+    .all-farms-total .crop-table .sticky-col {
+      background: #f1f5f9;
+    }
     .table-wrap {
       overflow: auto;
       background: var(--card);
@@ -272,6 +290,10 @@
     </div>
 
     <div id="farm-sections" class="farm-sections"></div>
+    <section id="all-farms-total" class="all-farms-total" hidden>
+      <h2>Total</h2>
+      <div class="table-wrap" data-role="all-farms-wrap"></div>
+    </section>
   </div>
 
   <div id="cuts-modal" class="cuts-modal" hidden>
@@ -298,11 +320,13 @@
     const yearSelect = document.getElementById('fiscal-year-select');
     const statusEl = document.getElementById('save-status');
     const farmSectionsEl = document.getElementById('farm-sections');
+    const allFarmsTotalEl = document.getElementById('all-farms-total');
 
     let fiscalYear = yearSelect.value;
     let saveTimers = {};
     let loadToken = 0;
     let savingFarms = new Set();
+    let farmTotalsByCode = {};
 
     const storedYear = sessionStorage.getItem('cropping-forecast-year');
     if (storedYear && [...yearSelect.options].some((opt) => opt.value === storedYear)) {
@@ -361,12 +385,9 @@
       return block ? block.querySelector('[data-role="crop-body"]') : null;
     }
 
-    function tableMarkup() {
-      const removeHeader = CAN_EDIT ? '<th></th>' : '';
-      const removeFoot = CAN_EDIT ? '<td></td>' : '';
-      return `<table class="crop-table" data-role="crop-table" hidden>
-        <thead>
-          <tr>
+    function columnHeaders(includeRemove) {
+      const removeHeader = includeRemove ? '<th></th>' : '';
+      return `<tr>
             <th class="sticky-col">Crop</th>
             <th>Perennial</th>
             <th class="num">Acres</th>
@@ -385,33 +406,152 @@
             <th class="num">Harvest £</th>
             <th class="num">Total £</th>
             ${removeHeader}
-          </tr>
+          </tr>`;
+    }
+
+    function totalCells(prefix) {
+      return `<td class="sticky-col">Total</td>
+            <td></td>
+            <td class="num" data-${prefix}="acres"></td>
+            <td class="num" data-${prefix}="cuts" title="Weighted by acres"></td>
+            <td class="num" data-${prefix}="dm"></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td class="num" data-${prefix}="chemical"></td>
+            <td class="num" data-${prefix}="fertiliser"></td>
+            <td class="num" data-${prefix}="seed"></td>
+            <td class="num" data-${prefix}="sundries"></td>
+            <td class="num" data-${prefix}="harvest"></td>
+            <td class="num" data-${prefix}="variable"></td>`;
+    }
+
+    function tableMarkup() {
+      const removeHeader = CAN_EDIT;
+      const removeFoot = CAN_EDIT ? '<td></td>' : '';
+      return `<table class="crop-table" data-role="crop-table" hidden>
+        <thead>
+          ${columnHeaders(removeHeader)}
         </thead>
         <tbody data-role="crop-body"></tbody>
         <tfoot>
           <tr>
-            <td class="sticky-col">Total</td>
-            <td></td>
-            <td class="num" data-total="acres"></td>
-            <td class="num" data-total="cuts" title="Weighted by acres"></td>
-            <td class="num" data-total="dm"></td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td class="num" data-total="chemical"></td>
-            <td class="num" data-total="fertiliser"></td>
-            <td class="num" data-total="seed"></td>
-            <td class="num" data-total="sundries"></td>
-            <td class="num" data-total="harvest"></td>
-            <td class="num" data-total="variable"></td>
+            ${totalCells('total')}
             ${removeFoot}
           </tr>
         </tfoot>
       </table>
       <p class="empty-crops" data-role="empty-crops" hidden>No crops yet. Add one to start the plan.</p>`;
+    }
+
+    function allFarmsTableMarkup() {
+      return `<table class="crop-table" data-role="all-farms-table">
+        <thead>
+          ${columnHeaders(false)}
+        </thead>
+        <tbody>
+          <tr>
+            ${totalCells('all-total')}
+          </tr>
+        </tbody>
+      </table>`;
+    }
+
+    function fillTotals(root, attr, totals) {
+      if (!root) return;
+      const cell = (key) => root.querySelector(`[data-${attr}="${key}"]`);
+      const acres = cell('acres');
+      const cuts = cell('cuts');
+      const dm = cell('dm');
+      const chemical = cell('chemical');
+      const fertiliser = cell('fertiliser');
+      const seed = cell('seed');
+      const sundries = cell('sundries');
+      const harvest = cell('harvest');
+      const variable = cell('variable');
+      if (acres) acres.textContent = qty(totals.acres || 0, 2);
+      if (cuts) {
+        cuts.textContent =
+          totals.average_cuts === null || totals.average_cuts === undefined
+            ? ''
+            : qty(totals.average_cuts, 2);
+      }
+      if (dm) dm.textContent = qty(totals.dm_total || 0, 3);
+      if (chemical) chemical.textContent = money(totals.chemical_total);
+      if (fertiliser) fertiliser.textContent = money(totals.fertiliser_total);
+      if (seed) seed.textContent = money(totals.seed_total);
+      if (sundries) sundries.textContent = money(totals.sundries_total);
+      if (harvest) harvest.textContent = money(totals.harvest_total);
+      if (variable) variable.textContent = money(totals.variable_cost_total);
+    }
+
+    function combineClientFarmTotals(totalsByFarm) {
+      const totals = {
+        acres: 0,
+        dm_total: 0,
+        chemical_total: 0,
+        fertiliser_total: 0,
+        seed_total: 0,
+        sundries_total: 0,
+        harvest_total: 0,
+        variable_cost_total: 0,
+        average_cuts: null,
+      };
+      let weightedCuts = 0;
+      let weightedAcres = 0;
+      Object.values(totalsByFarm).forEach((farmTotals) => {
+        if (!farmTotals) return;
+        totals.acres = Math.round((totals.acres + (farmTotals.acres || 0)) * 100) / 100;
+        totals.dm_total =
+          Math.round((totals.dm_total + (farmTotals.dm_total || 0)) * 1000) / 1000;
+        totals.chemical_total =
+          Math.round((totals.chemical_total + Number(farmTotals.chemical_total || 0)) * 100) / 100;
+        totals.fertiliser_total =
+          Math.round((totals.fertiliser_total + Number(farmTotals.fertiliser_total || 0)) * 100) / 100;
+        totals.seed_total =
+          Math.round((totals.seed_total + Number(farmTotals.seed_total || 0)) * 100) / 100;
+        totals.sundries_total =
+          Math.round((totals.sundries_total + Number(farmTotals.sundries_total || 0)) * 100) / 100;
+        totals.harvest_total =
+          Math.round((totals.harvest_total + Number(farmTotals.harvest_total || 0)) * 100) / 100;
+        totals.variable_cost_total =
+          Math.round(
+            (totals.variable_cost_total + Number(farmTotals.variable_cost_total || 0)) * 100
+          ) / 100;
+        const acres = farmTotals.acres || 0;
+        if (acres && farmTotals.average_cuts !== null && farmTotals.average_cuts !== undefined) {
+          weightedCuts += acres * farmTotals.average_cuts;
+          weightedAcres += acres;
+        }
+      });
+      totals.average_cuts = weightedAcres
+        ? Math.round((weightedCuts / weightedAcres) * 100) / 100
+        : null;
+      return totals;
+    }
+
+    function ensureAllFarmsTotal() {
+      const wrap = allFarmsTotalEl.querySelector('[data-role="all-farms-wrap"]');
+      if (!wrap.querySelector('[data-role="all-farms-table"]')) {
+        wrap.innerHTML = allFarmsTableMarkup();
+      }
+      allFarmsTotalEl.hidden = false;
+    }
+
+    function applyAllFarmsTotals(totals) {
+      ensureAllFarmsTotal();
+      fillTotals(allFarmsTotalEl, 'all-total', totals || {});
+    }
+
+    function refreshAllFarmsTotals(serverTotals) {
+      if (serverTotals) {
+        applyAllFarmsTotals(serverTotals);
+        return;
+      }
+      applyAllFarmsTotals(combineClientFarmTotals(farmTotalsByCode));
     }
 
     function ensureFarmBlocks(farms) {
@@ -468,22 +608,12 @@
           ${remove}
         </tr>`;
       }).join('');
+      farmTotalsByCode[data.farm] = data.totals || {};
       applyTotals(block, data.totals || {});
     }
 
     function applyTotals(block, totals) {
-      block.querySelector('[data-total="acres"]').textContent = qty(totals.acres || 0, 2);
-      block.querySelector('[data-total="cuts"]').textContent =
-        totals.average_cuts === null || totals.average_cuts === undefined
-          ? ''
-          : qty(totals.average_cuts, 2);
-      block.querySelector('[data-total="dm"]').textContent = qty(totals.dm_total || 0, 3);
-      block.querySelector('[data-total="chemical"]').textContent = money(totals.chemical_total);
-      block.querySelector('[data-total="fertiliser"]').textContent = money(totals.fertiliser_total);
-      block.querySelector('[data-total="seed"]').textContent = money(totals.seed_total);
-      block.querySelector('[data-total="sundries"]').textContent = money(totals.sundries_total);
-      block.querySelector('[data-total="harvest"]').textContent = money(totals.harvest_total);
-      block.querySelector('[data-total="variable"]').textContent = money(totals.variable_cost_total);
+      fillTotals(block, 'total', totals || {});
     }
 
     function applyCalcs(data) {
@@ -510,9 +640,12 @@
       }
       if (replaced) {
         renderFarm(data);
+        refreshAllFarmsTotals();
         return;
       }
+      farmTotalsByCode[data.farm] = data.totals || {};
       applyTotals(block, data.totals || {});
+      refreshAllFarmsTotals();
     }
 
     function numberOrNull(value, label) {
@@ -579,8 +712,10 @@
         return;
       }
       const farms = data.farms || [];
+      farmTotalsByCode = {};
       ensureFarmBlocks(farms);
       farms.forEach(renderFarm);
+      refreshAllFarmsTotals(data.totals);
       setStatus('');
     }
 
