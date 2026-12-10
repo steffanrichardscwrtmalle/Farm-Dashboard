@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
@@ -18,6 +19,7 @@ from app.services.benchmarking import (
     list_forecasts,
     list_metric_definitions,
     parse_fiscal_year_filter,
+    ration_month_range,
     save_forecasts,
 )
 from app.services.benchmarking_farm_rations import (
@@ -55,6 +57,13 @@ from app.services.cropping_forecasts import (
     update_crop_type,
 )
 from app.services.feed_purchase_forecasts import build_feed_purchase_forecasts_report
+from app.services.events_common import _fiscal_year_from_date
+from app.services.financial_autorefresh import (
+    LIVESTOCK_PREFIXES,
+    SOURCE_PREFIXES,
+    exclusive_refill,
+    schedule_financial_refresh,
+)
 from app.services.financial_data_sources import list_financial_data_sources
 from app.services.financial_forecast_autofill import (
     fill_financial_forecasts_from_data_sources,
@@ -105,6 +114,8 @@ from app.services.stock_forecasts import (
     build_stock_forecasts_report,
 )
 from app.services.stock_valuation_forecasts import build_stock_valuation_forecasts_report
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/benchmarking")
 
@@ -171,15 +182,26 @@ def api_save_forecasts(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if body.metric in ("milk_price", "milk_yield"):
         try:
-            refresh_milk_sales_financial_forecasts(
-                db,
-                fiscal_year=year,
-                month_from=range_from,
-                month_to=range_to,
-                user_id=user.id,
-            )
+            with exclusive_refill():
+                refresh_milk_sales_financial_forecasts(
+                    db,
+                    fiscal_year=year,
+                    month_from=range_from,
+                    month_to=range_to,
+                    user_id=user.id,
+                )
         except Exception:
-            pass
+            db.rollback()
+    else:
+        # Head counts roll forward month to month, so later budget years move too.
+        _queue_budget_refresh(
+            LIVESTOCK_PREFIXES,
+            fiscal_years=_affected_fiscal_years(
+                year, range_from, range_to, db=db, include_later=True
+            ),
+            user_id=user.id,
+            db=db,
+        )
     return saved
 
 
@@ -244,7 +266,7 @@ def api_update_ration_ingredient(
     ingredient_id: int,
     body: UpdateIngredientBody,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
         ingredient = update_ingredient(
@@ -253,6 +275,7 @@ def api_update_ration_ingredient(
             name=body.name,
             category=body.category,
         )
+        _queue_budget_refresh(("feed_purchases",), user_id=user.id, db=db)
         return {"ingredient": ingredient}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -262,10 +285,11 @@ def api_update_ration_ingredient(
 def api_deactivate_ration_ingredient(
     ingredient_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
         deactivate_ingredient(db, ingredient_id=ingredient_id)
+        _queue_budget_refresh(("feed_purchases",), user_id=user.id, db=db)
         return {"ok": True}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -296,7 +320,7 @@ def api_save_ingredient_costs(
     year, range_from, range_to = _resolve_ration_period(
         body.fiscal_year, body.month_from, body.month_to
     )
-    return save_ingredient_costs(
+    saved = save_ingredient_costs(
         db,
         fiscal_year=year,
         month_from=range_from,
@@ -304,6 +328,13 @@ def api_save_ingredient_costs(
         rows=[row.model_dump() for row in body.rows],
         user_id=user.id,
     )
+    _queue_budget_refresh(
+        ("feed_purchases",),
+        fiscal_years=_affected_fiscal_years(year, range_from, range_to, db=db),
+        user_id=user.id,
+        db=db,
+    )
+    return saved
 
 
 class FarmRationBody(BaseModel):
@@ -356,6 +387,57 @@ def _resolve_ration_period(
     return year, None, None
 
 
+def _affected_fiscal_years(
+    year: int | None,
+    month_from: dt.date | None,
+    month_to: dt.date | None,
+    *,
+    db: Session | None = None,
+    include_later: bool = False,
+) -> list[int]:
+    """Budget years touched by a save (``year`` or an Any-range of months)."""
+    options = available_fiscal_years(db)
+    if year is not None:
+        touched = {year}
+    elif month_from is not None or month_to is not None:
+        months = ration_month_range(
+            fiscal_year=None, month_from=month_from, month_to=month_to, db=db
+        )
+        touched = {_fiscal_year_from_date(month) for month in months}
+    else:
+        return list(options)
+    if include_later and touched:
+        earliest = min(touched)
+        touched.update(fy for fy in options if fy >= earliest)
+    return sorted(fy for fy in touched if fy in options)
+
+
+def _queue_budget_refresh(
+    prefixes: tuple[str, ...] | list[str],
+    *,
+    fiscal_years: list[int] | None = None,
+    farms: list[str] | None = None,
+    user_id: int | None = None,
+    db: Session | None = None,
+) -> None:
+    """Refill linked Monthly Budget rows in the background after an upstream save."""
+    try:
+        years = fiscal_years if fiscal_years is not None else available_fiscal_years(db)
+        schedule_financial_refresh(
+            fiscal_years=years, prefixes=prefixes, farms=farms, user_id=user_id
+        )
+    except Exception:
+        logger.exception("Could not queue financial auto-refresh for %s", prefixes)
+
+
+def _queue_mapping_refresh(
+    data_sources: list[str], *, user_id: int | None, db: Session
+) -> None:
+    prefixes = {key.split(".", 1)[0] for key in data_sources if "." in key}
+    if prefixes:
+        _queue_budget_refresh(sorted(prefixes), user_id=user_id, db=db)
+
+
 class AddFiscalYearBody(BaseModel):
     fiscal_year: int | None = None
 
@@ -374,10 +456,17 @@ def api_add_fiscal_year(
     db: Session = Depends(get_db),
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
+    previous = set(available_fiscal_years(db))
     try:
-        return add_forecast_fiscal_year(db, body.fiscal_year, user_id=user.id)
+        result = add_forecast_fiscal_year(db, body.fiscal_year, user_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    new_years = [fy for fy in result.get("fiscal_year_options", []) if fy not in previous]
+    if new_years:
+        _queue_budget_refresh(
+            sorted(SOURCE_PREFIXES), fiscal_years=new_years, user_id=user.id, db=db
+        )
+    return result
 
 
 @router.get("/rations/farms/{farm}")
@@ -411,7 +500,7 @@ def api_create_farm_ration(
     db: Session = Depends(get_db),
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
-    _validate_farm_slug(farm)
+    farm_code = _validate_farm_slug(farm)
     try:
         ration = create_farm_ration(
             db,
@@ -419,6 +508,9 @@ def api_create_farm_ration(
             name=body.name,
             ingredient_ids=body.ingredient_ids,
             user_id=user.id,
+        )
+        _queue_budget_refresh(
+            ("feed_purchases",), farms=[farm_code], user_id=user.id, db=db
         )
         return {"ration": ration}
     except ValueError as exc:
@@ -431,9 +523,9 @@ def api_update_farm_ration(
     ration_id: int,
     body: FarmRationBody,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
-    _validate_farm_slug(farm)
+    farm_code = _validate_farm_slug(farm)
     try:
         ration = update_farm_ration(
             db,
@@ -441,6 +533,9 @@ def api_update_farm_ration(
             farm=farm,
             name=body.name,
             ingredient_ids=body.ingredient_ids,
+        )
+        _queue_budget_refresh(
+            ("feed_purchases",), farms=[farm_code], user_id=user.id, db=db
         )
         return {"ration": ration}
     except ValueError as exc:
@@ -452,11 +547,14 @@ def api_deactivate_farm_ration(
     farm: str,
     ration_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
-    _validate_farm_slug(farm)
+    farm_code = _validate_farm_slug(farm)
     try:
         deactivate_farm_ration(db, ration_id=ration_id, farm=farm)
+        _queue_budget_refresh(
+            ("feed_purchases",), farms=[farm_code], user_id=user.id, db=db
+        )
         return {"ok": True}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -470,12 +568,12 @@ def api_save_farm_ration_inclusions(
     db: Session = Depends(get_db),
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
-    _validate_farm_slug(farm)
+    farm_code = _validate_farm_slug(farm)
     year, range_from, range_to = _resolve_ration_period(
         body.fiscal_year, body.month_from, body.month_to
     )
     try:
-        return save_farm_ration_inclusions(
+        saved = save_farm_ration_inclusions(
             db,
             farm=farm,
             ration_id=ration_id,
@@ -487,6 +585,14 @@ def api_save_farm_ration_inclusions(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _queue_budget_refresh(
+        ("feed_purchases",),
+        fiscal_years=_affected_fiscal_years(year, range_from, range_to, db=db),
+        farms=[farm_code],
+        user_id=user.id,
+        db=db,
+    )
+    return saved
 
 
 @router.get("/rations/cost-comparison")
@@ -729,7 +835,7 @@ def api_financial_forecast_mappings(
 def api_create_financial_forecast_mapping(
     body: FinancialMappingBody,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
         mapping = create_financial_mapping(
@@ -740,6 +846,7 @@ def api_create_financial_forecast_mapping(
             group=body.group,
             data_sources=body.data_sources,
         )
+        _queue_mapping_refresh(body.data_sources, user_id=user.id, db=db)
         return {
             "id": mapping.id,
             "heading": mapping.heading,
@@ -760,7 +867,7 @@ def api_update_financial_forecast_mapping(
     mapping_id: int,
     body: FinancialMappingBody,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
         mapping = update_financial_mapping(
@@ -772,6 +879,7 @@ def api_update_financial_forecast_mapping(
             group=body.group,
             data_sources=body.data_sources,
         )
+        _queue_mapping_refresh(body.data_sources, user_id=user.id, db=db)
         sources = list_financial_mappings(db)
         row = next((item for item in sources if item["id"] == mapping.id), None)
         return {
@@ -865,17 +973,20 @@ def api_fill_financial_forecasts_from_sources(
             body.fiscal_year, body.month_from, body.month_to
         )
     try:
-        return fill_financial_forecasts_from_data_sources(
-            db,
-            fiscal_year=year,
-            month_from=range_from,
-            month_to=range_to,
-            farms=None if body.all_budget_years else (body.farms or None),
-            fill_mode=body.fill_mode,
-            user_id=user.id,
-            source_prefixes=tuple(body.source_prefixes) if body.source_prefixes else None,
-            all_budget_years=body.all_budget_years,
-        )
+        with exclusive_refill():
+            return fill_financial_forecasts_from_data_sources(
+                db,
+                fiscal_year=year,
+                month_from=range_from,
+                month_to=range_to,
+                farms=None if body.all_budget_years else (body.farms or None),
+                fill_mode=body.fill_mode,
+                user_id=user.id,
+                source_prefixes=(
+                    tuple(body.source_prefixes) if body.source_prefixes else None
+                ),
+                all_budget_years=body.all_budget_years,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -953,7 +1064,7 @@ def api_create_hp_schedule(
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
-        return {
+        result = {
             "schedule": create_hp_schedule(
                 db,
                 name=body.name,
@@ -967,6 +1078,8 @@ def api_create_hp_schedule(
                 user_id=user.id,
             )
         }
+        _queue_budget_refresh(("hp_schedules",), user_id=user.id, db=db)
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -979,7 +1092,7 @@ def api_update_hp_schedule(
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
-        return {
+        result = {
             "schedule": update_hp_schedule(
                 db,
                 schedule_id=schedule_id,
@@ -994,6 +1107,8 @@ def api_update_hp_schedule(
                 user_id=user.id,
             )
         }
+        _queue_budget_refresh(("hp_schedules",), user_id=user.id, db=db)
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1002,10 +1117,11 @@ def api_update_hp_schedule(
 def api_deactivate_hp_schedule(
     schedule_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
         deactivate_hp_schedule(db, schedule_id=schedule_id)
+        _queue_budget_refresh(("hp_schedules",), user_id=user.id, db=db)
         return {"ok": True}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1182,7 +1298,7 @@ def api_create_rental_agreement(
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
-        return {
+        result = {
             "agreement": create_rental_agreement(
                 db,
                 business=body.business,
@@ -1192,6 +1308,8 @@ def api_create_rental_agreement(
                 user_id=user.id,
             )
         }
+        _queue_budget_refresh(("rents",), user_id=user.id, db=db)
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1206,7 +1324,7 @@ def api_save_rental_payments(
         year, range_from, range_to = _resolve_ration_period(
             body.fiscal_year, body.month_from, body.month_to
         )
-        return save_rental_payments(
+        saved = save_rental_payments(
             db,
             fiscal_year=year,
             month_from=range_from,
@@ -1216,6 +1334,13 @@ def api_save_rental_payments(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _queue_budget_refresh(
+        ("rents",),
+        fiscal_years=_affected_fiscal_years(year, range_from, range_to, db=db),
+        user_id=user.id,
+        db=db,
+    )
+    return saved
 
 
 @router.put("/rental-agreements/{agreement_id}")
@@ -1226,7 +1351,7 @@ def api_update_rental_agreement(
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
-        return {
+        result = {
             "agreement": update_rental_agreement(
                 db,
                 agreement_id=agreement_id,
@@ -1237,6 +1362,8 @@ def api_update_rental_agreement(
                 user_id=user.id,
             )
         }
+        _queue_budget_refresh(("rents",), user_id=user.id, db=db)
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1245,10 +1372,11 @@ def api_update_rental_agreement(
 def api_deactivate_rental_agreement(
     agreement_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
         deactivate_rental_agreement(db, agreement_id=agreement_id)
+        _queue_budget_refresh(("rents",), user_id=user.id, db=db)
         return {"ok": True}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1311,7 +1439,7 @@ def api_save_cropping_forecast(
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
-        return save_cropping_forecast(
+        saved = save_cropping_forecast(
             db,
             fiscal_year=body.fiscal_year,
             farm=body.farm,
@@ -1320,6 +1448,10 @@ def api_save_cropping_forecast(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _queue_budget_refresh(
+        ("cropping",), fiscal_years=[body.fiscal_year], user_id=user.id, db=db
+    )
+    return saved
 
 
 @router.get("/cropping/cost-month-allocations")
@@ -1348,7 +1480,7 @@ def api_save_cropping_cost_month_allocation(
     user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
-        return save_cost_month_allocation(
+        saved = save_cost_month_allocation(
             db,
             fiscal_year=body.fiscal_year,
             farm=body.farm,
@@ -1358,6 +1490,10 @@ def api_save_cropping_cost_month_allocation(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _queue_budget_refresh(
+        ("cropping",), fiscal_years=[body.fiscal_year], user_id=user.id, db=db
+    )
+    return saved
 
 
 @router.post("/cropping/crops")
@@ -1403,10 +1539,11 @@ def api_update_crop_type(
 def api_deactivate_crop_type(
     crop_type_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+    user: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
 ):
     try:
         deactivate_crop_type(db, crop_type_id=crop_type_id)
+        _queue_budget_refresh(("cropping",), user_id=user.id, db=db)
         return {"ok": True}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
