@@ -258,7 +258,7 @@
       margin-top: 0.85rem;
     }
     .cuts-modal-error { color: #b91c1c; font-size: 0.8rem; margin: 0.45rem 0 0; }
-    .month-alloc-modal-body { width: min(22rem, 100%); }
+    .month-alloc-modal-body { width: min(26rem, 100%); }
     .month-alloc-rows {
       display: flex;
       flex-direction: column;
@@ -268,7 +268,7 @@
     }
     .month-alloc-row {
       display: grid;
-      grid-template-columns: 4.5rem 5.5rem auto;
+      grid-template-columns: 4.5rem 5.5rem auto 1fr;
       gap: 0.4rem;
       align-items: center;
       font-size: 0.82rem;
@@ -291,6 +291,16 @@
       font-weight: 600;
     }
     .month-alloc-sum.warn { color: #b45309; }
+    .month-alloc-amount,
+    .month-alloc-sum-amount {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .month-alloc-sum {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
 {% endblock %}
 
 {% block content %}
@@ -1305,11 +1315,33 @@
       });
     }
 
+    function monthAllocAnnualTotal() {
+      if (!monthAllocTarget) return 0;
+      const totals = (farmDataByCode[monthAllocTarget.farm] || {}).totals || {};
+      return Number(totals[monthAllocTarget.category + '_total'] || 0);
+    }
+
+    function monthAllocAmount(percent, annual) {
+      const value = Number(percent);
+      if (!Number.isFinite(value)) return 0;
+      return Math.round(annual * value) / 100;
+    }
+
     function updateMonthAllocSum() {
       const percentages = readMonthAllocInputs();
+      const annual = monthAllocAnnualTotal();
+      const amountCells = monthAllocRowsEl.querySelectorAll('.month-alloc-amount');
+      let amountTotal = 0;
+      percentages.forEach((percent, index) => {
+        const amount = monthAllocAmount(percent, annual);
+        amountTotal += amount;
+        if (amountCells[index]) amountCells[index].textContent = money(amount);
+      });
       const total = percentages.reduce((sum, value) => sum + (Number(value) || 0), 0);
       const rounded = Math.round(total * 100) / 100;
-      monthAllocSumEl.textContent = 'Total ' + qty(rounded, 2) + '%';
+      monthAllocSumEl.innerHTML =
+        `<span>Total ${esc(qty(rounded, 2))}%</span>` +
+        `<span class="month-alloc-sum-amount">${esc(money(Math.round(amountTotal * 100) / 100))}</span>`;
       monthAllocSumEl.classList.toggle('warn', Math.abs(rounded - 100) > 0.05);
     }
 
@@ -1320,6 +1352,7 @@
           <span>${esc(month.label)}</span>
           <input type="number" min="0" max="100" step="any" data-month-percent value="${inputValue(month.percent)}"${disabled}>
           <span>%</span>
+          <span class="month-alloc-amount"></span>
         </label>`;
       }).join('');
       updateMonthAllocSum();
@@ -1334,7 +1367,7 @@
       document.getElementById('month-alloc-title').textContent =
         farmLabel + ' — ' + categoryLabel;
       document.getElementById('month-alloc-note').textContent =
-        'Share of this farm’s annual ' + categoryLabel +
+        'Share of this farm’s annual ' + categoryLabel + ' (' + money(monthAllocAnnualTotal()) + ')' +
         ' across FY ' + fiscalYear + ' (Apr–Mar). Must total 100%. Until saved, Financial Forecasts uses even ÷12.';
       document.getElementById('month-alloc-save').hidden = !CAN_EDIT;
       showMonthAllocError('');
