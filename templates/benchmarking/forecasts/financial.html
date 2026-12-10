@@ -112,6 +112,7 @@
     .data-source-panel {
       position: fixed;
       z-index: 4000;
+      box-sizing: border-box;
       max-height: 16rem;
       overflow-y: auto;
       border: 1px solid var(--border);
@@ -1279,8 +1280,9 @@
       const preferredMax = 256;
       const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - pad);
       const spaceAbove = Math.max(0, rect.top - pad);
-      // Prefer below; flip up when below cannot fit a usable panel and above is larger.
-      const openUp = spaceBelow < 140 && spaceAbove > spaceBelow;
+      // Prefer below; flip up whenever the preferred panel height cannot fit below
+      // and there is more room above (avoids a grey zone that overflowed the viewport).
+      const openUp = spaceBelow < preferredMax && spaceAbove > spaceBelow;
       const available = openUp ? spaceAbove : spaceBelow;
       // Never force a taller panel than the chosen side — that was clipping at the viewport edge.
       const maxHeight = Math.min(preferredMax, Math.max(available, 48));
