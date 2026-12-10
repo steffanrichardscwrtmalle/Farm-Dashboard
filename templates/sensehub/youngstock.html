@@ -346,7 +346,14 @@
         border-radius: 0;
         padding: 0.65rem 0.7rem;
       }
+      .toolbar { align-items: flex-end; }
+      .toolbar label { flex: 1 1 100%; }
+      .toolbar input { width: 100%; }
+      .chart-wrap { height: 260px; }
+      #events-table th,
+      #events-table td { font-size: 0.8rem; padding: 0.35rem 0.4rem; }
     }
+{% include "sensehub/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -371,7 +378,7 @@
     <h2 class="print-title">{{ print_title | default("Youngstock health") }}</h2>
     <p class="print-meta" id="print-meta"></p>
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap m-sticky-first">
     <table id="health-table">
       <thead>
         <tr>
