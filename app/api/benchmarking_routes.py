@@ -13,6 +13,7 @@ from app.auth.permissions import ACTION_BENCHMARKING_EDIT, PAGE_BENCHMARKING
 from app.db import get_db
 from app.models import User
 from app.services.benchmarking import (
+    add_forecast_fiscal_year,
     available_fiscal_years,
     list_forecasts,
     list_metric_definitions,
@@ -331,8 +332,9 @@ def _resolve_ration_period(
     fiscal_year: str | int | None,
     month_from: dt.date | None = None,
     month_to: dt.date | None = None,
+    db: Session | None = None,
 ) -> tuple[int | None, dt.date | None, dt.date | None]:
-    years = available_fiscal_years()
+    years = available_fiscal_years(db)
     year, any_year = parse_fiscal_year_filter(fiscal_year)
     if any_year:
         return None, month_from, month_to
@@ -349,6 +351,30 @@ def _resolve_ration_period(
             detail=f"fiscal_year must be any or one of {years}",
         )
     return year, None, None
+
+
+class AddFiscalYearBody(BaseModel):
+    fiscal_year: int | None = None
+
+
+@router.get("/fiscal-years")
+def api_list_fiscal_years(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_page(PAGE_BENCHMARKING)),
+):
+    return {"fiscal_year_options": available_fiscal_years(db)}
+
+
+@router.post("/fiscal-years")
+def api_add_fiscal_year(
+    body: AddFiscalYearBody,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_action(ACTION_BENCHMARKING_EDIT)),
+):
+    try:
+        return add_forecast_fiscal_year(db, body.fiscal_year)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/rations/farms/{farm}")
@@ -549,7 +575,7 @@ def api_feed_purchase_forecasts(
     db: Session = Depends(get_db),
     _: User = Depends(require_page(PAGE_BENCHMARKING)),
 ):
-    years = available_fiscal_years()
+    years = available_fiscal_years(db)
     year = fiscal_year if fiscal_year is not None else years[0]
     if year not in years:
         raise HTTPException(
@@ -565,7 +591,7 @@ def api_milk_sales_forecasts(
     db: Session = Depends(get_db),
     _: User = Depends(require_page(PAGE_BENCHMARKING)),
 ):
-    years = available_fiscal_years()
+    years = available_fiscal_years(db)
     year = fiscal_year if fiscal_year is not None else years[0]
     if year not in years:
         raise HTTPException(
@@ -581,7 +607,7 @@ def api_stock_sales_purchases_forecasts(
     db: Session = Depends(get_db),
     _: User = Depends(require_page(PAGE_BENCHMARKING)),
 ):
-    years = available_fiscal_years()
+    years = available_fiscal_years(db)
     year = fiscal_year if fiscal_year is not None else years[0]
     if year not in years:
         raise HTTPException(

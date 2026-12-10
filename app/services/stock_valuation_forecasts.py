@@ -406,7 +406,7 @@ def build_stock_valuation_forecasts_report(
     current_month = _month_start(reference_today)
     last_actual_month = _subtract_month(current_month)
 
-    year_options = available_fiscal_years()
+    year_options = available_fiscal_years(db)
     if shared is not None:
         range_start_month = shared.range_start_month
         range_end_month = shared.range_end_month

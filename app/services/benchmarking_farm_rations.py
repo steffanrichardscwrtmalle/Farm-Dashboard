@@ -390,7 +390,7 @@ def get_farm_ration_workbook(
 
     return {
         "farm": farm_code,
-        **ration_period_meta(months, fiscal_year),
+        **ration_period_meta(months, fiscal_year, db=db),
         "available_ingredients": available_ingredients,
         "rations": ration_payloads,
         "active_ration_id": active_id,
@@ -637,6 +637,6 @@ def get_ration_cost_comparison(
         })
 
     return {
-        **ration_period_meta(months, fiscal_year),
+        **ration_period_meta(months, fiscal_year, db=db),
         "comparisons": comparisons,
     }

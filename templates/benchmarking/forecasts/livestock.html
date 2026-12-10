@@ -297,6 +297,9 @@
           {% endfor %}
         </select>
       </label>
+      {% if can_edit %}
+      <button type="button" class="small" id="add-fiscal-year-btn" hidden>Add year</button>
+      {% endif %}
       <span id="date-range-controls" hidden>
         <label>
           From
@@ -333,6 +336,7 @@
   <p class="empty-state" id="load-error" hidden>Failed to load forecast data.</p>
 
   <script src="/static/js/unsaved-guard.js"></script>
+  <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
     const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
     const FARMS = ['CM', 'GAD'];
@@ -453,6 +457,10 @@
           <option value="${fy}">FY ${fy}</option>
         `).join('');
       select.value = selectedValue;
+      window.ForecastFiscalYears?.syncAddYearButton(
+        document.getElementById('add-fiscal-year-btn'),
+        options
+      );
     }
 
     function snapshotKey(metric = activeMetric) {
@@ -974,6 +982,35 @@
           clearTimeout(autosaveTimer);
           autosaveTimer = null;
           saveCurrentMetric({ reloadAfterSave: false });
+        });
+        const addYearBtn = document.getElementById('add-fiscal-year-btn');
+        window.ForecastFiscalYears?.syncAddYearButton(
+          addYearBtn,
+          [...document.getElementById('fiscal-year-select').options]
+            .map((opt) => opt.value)
+            .filter((value) => value !== 'any')
+        );
+        addYearBtn?.addEventListener('click', async () => {
+          if (!(await confirmLeaveCurrentTable())) return;
+          addYearBtn.disabled = true;
+          try {
+            await window.ForecastFiscalYears.addYear({
+              button: addYearBtn,
+              includeAny: true,
+              onAdded: async () => {
+                document.getElementById('date-range-controls').hidden = !isAnyYearSelected();
+                await loadForecasts({ skipLeaveCheck: true });
+              },
+            });
+          } catch (err) {
+            const statusEl = document.getElementById('save-status');
+            if (statusEl) {
+              statusEl.textContent = err.message || 'Failed to add year';
+              statusEl.className = 'save-status err';
+            }
+          } finally {
+            addYearBtn.disabled = false;
+          }
         });
       }
       bindTableKeyboard();

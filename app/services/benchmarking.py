@@ -8,13 +8,18 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import HERD_FARM_OPTIONS, BenchmarkForecastLine
+from app.models import HERD_FARM_OPTIONS, AppSetting, BenchmarkForecastLine
 from app.services.events_common import (
     _fiscal_year_calendar_bounds,
     _fiscal_year_from_date,
     _iter_month_starts,
     _month_start,
 )
+
+# Max FY stored when users add years beyond the default current/next pair.
+FORECAST_FISCAL_YEAR_MAX_KEY = "benchmark_forecast_fiscal_year_max"
+# Hard cap: do not allow planning more than this many years past the current FY.
+MAX_FORECAST_YEAR_AHEAD = 10
 
 BENCHMARK_METRICS: dict[str, dict[str, Any]] = {
     "cull": {
@@ -160,10 +165,98 @@ def forecast_period_cutoff(today: dt.date | None = None) -> dict[str, str]:
     }
 
 
-def available_fiscal_years() -> list[int]:
-    """Current UK fiscal year and the next."""
-    current = _fiscal_year_from_date(dt.date.today())
-    return [current, current + 1]
+def _default_fiscal_year_end(today: dt.date | None = None) -> int:
+    return _fiscal_year_from_date(today or dt.date.today()) + 1
+
+
+def _read_stored_fiscal_year_max(db: Session) -> int | None:
+    row = db.scalar(
+        select(AppSetting).where(AppSetting.key == FORECAST_FISCAL_YEAR_MAX_KEY)
+    )
+    if row is None or not (row.value or "").strip():
+        return None
+    try:
+        value = int(str(row.value).strip())
+    except ValueError:
+        return None
+    if value < 2000 or value > 2100:
+        return None
+    return value
+
+
+def _write_stored_fiscal_year_max(db: Session, year: int) -> None:
+    payload = str(year)
+    row = db.scalar(
+        select(AppSetting).where(AppSetting.key == FORECAST_FISCAL_YEAR_MAX_KEY)
+    )
+    if row is None:
+        db.add(AppSetting(key=FORECAST_FISCAL_YEAR_MAX_KEY, value=payload))
+    else:
+        row.value = payload
+    db.commit()
+
+
+def available_fiscal_years(
+    db: Session | None = None, *, today: dt.date | None = None
+) -> list[int]:
+    """Current UK fiscal year through next, plus any years added via settings.
+
+    When ``db`` is omitted, reads the shared AppSetting via SessionLocal so
+    existing call sites keep seeing user-added years.
+    """
+    reference = today or dt.date.today()
+    current = _fiscal_year_from_date(reference)
+    end = current + 1
+    stored: int | None = None
+    if db is not None:
+        stored = _read_stored_fiscal_year_max(db)
+    else:
+        try:
+            from app.db import SessionLocal
+
+            with SessionLocal() as session:
+                stored = _read_stored_fiscal_year_max(session)
+        except Exception:
+            stored = None
+    if stored is not None and stored > end:
+        end = stored
+    return list(range(current, end + 1))
+
+
+def add_forecast_fiscal_year(
+    db: Session,
+    year: int | None = None,
+    *,
+    today: dt.date | None = None,
+) -> dict[str, Any]:
+    """Extend the forecast FY list through ``year``, or the next year after the max.
+
+    Returns the added/selected year and the full options list. Idempotent when
+    the requested year is already available.
+    """
+    reference = today or dt.date.today()
+    current = _fiscal_year_from_date(reference)
+    hard_max = current + MAX_FORECAST_YEAR_AHEAD
+    years = available_fiscal_years(db, today=reference)
+    current_max = max(years) if years else _default_fiscal_year_end(reference)
+    target = current_max + 1 if year is None else int(year)
+    if target < current:
+        raise ValueError(f"fiscal_year must be {current} or later")
+    if target > hard_max:
+        raise ValueError(f"fiscal_year cannot be later than {hard_max}")
+    if target <= current_max:
+        return {
+            "fiscal_year": target,
+            "fiscal_year_options": years,
+            "created": False,
+        }
+    _write_stored_fiscal_year_max(db, target)
+    options = available_fiscal_years(db, today=reference)
+    return {
+        "fiscal_year": target,
+        "fiscal_year_options": options,
+        "created": True,
+    }
 
 
 def fiscal_year_months(fiscal_year: int) -> list[dt.date]:
@@ -198,11 +291,12 @@ def ration_month_range(
     fiscal_year: int | None,
     month_from: dt.date | None = None,
     month_to: dt.date | None = None,
+    db: Session | None = None,
 ) -> list[dt.date]:
     """Months for a single FY, or a custom range when fiscal_year is None (Any)."""
     if fiscal_year is not None:
         return fiscal_year_months(fiscal_year)
-    years = available_fiscal_years()
+    years = available_fiscal_years(db)
     if years:
         default_start = _fiscal_year_calendar_bounds(min(years))[0]
         default_end = _fiscal_year_calendar_bounds(max(years))[1]
@@ -221,11 +315,13 @@ def ration_month_range(
 
 
 def ration_period_meta(
-    months: list[dt.date], fiscal_year: int | None
+    months: list[dt.date],
+    fiscal_year: int | None,
+    db: Session | None = None,
 ) -> dict[str, Any]:
     return {
         "fiscal_year": fiscal_year,
-        "fiscal_year_options": available_fiscal_years(),
+        "fiscal_year_options": available_fiscal_years(db),
         "any_year": fiscal_year is None,
         "month_from": months[0].isoformat() if months else None,
         "month_to": months[-1].isoformat() if months else None,
@@ -262,7 +358,10 @@ def list_forecasts(
     month_to: dt.date | None = None,
 ) -> dict[str, Any]:
     months = ration_month_range(
-        fiscal_year=fiscal_year, month_from=month_from, month_to=month_to
+        fiscal_year=fiscal_year,
+        month_from=month_from,
+        month_to=month_to,
+        db=db,
     )
     month_set = set(months)
 
@@ -308,7 +407,7 @@ def list_forecasts(
         metrics_payload[metric] = {"rows": rows}
 
     return {
-        **ration_period_meta(months, fiscal_year),
+        **ration_period_meta(months, fiscal_year, db=db),
         "months": [m.isoformat() for m in months],
         "metrics": metrics_payload,
         **forecast_period_cutoff(),
@@ -411,7 +510,10 @@ def save_forecasts(
         raise ValueError(f"Unknown metric: {metric}")
 
     months = ration_month_range(
-        fiscal_year=fiscal_year, month_from=month_from, month_to=month_to
+        fiscal_year=fiscal_year,
+        month_from=month_from,
+        month_to=month_to,
+        db=db,
     )
     valid_months = {m.isoformat() for m in months}
     updated = 0
@@ -467,7 +569,7 @@ def save_forecasts(
     db.commit()
     return {
         "metric": metric,
-        **ration_period_meta(months, fiscal_year),
+        **ration_period_meta(months, fiscal_year, db=db),
         "updated": updated,
         "deleted": deleted,
     }

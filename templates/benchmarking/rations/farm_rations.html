@@ -227,6 +227,9 @@
         FY
         <select id="fiscal-year-select"></select>
       </label>
+      {% if can_edit %}
+      <button type="button" class="small" id="add-fiscal-year-btn" hidden>Add year</button>
+      {% endif %}
       <span id="date-range-controls" hidden>
         <label>
           From
@@ -286,6 +289,7 @@
   <p class="empty-state" id="load-error" hidden>Failed to load ration data.</p>
 
   <script src="/static/js/unsaved-guard.js"></script>
+  <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
     const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
     const FARM_SLUG = {{ farm_slug|tojson }};
@@ -593,6 +597,10 @@
           <option value="${fy}"${String(fy) === selectedValue ? ' selected' : ''}>${fy}</option>
         `).join('');
       select.value = selectedValue;
+      window.ForecastFiscalYears?.syncAddYearButton(
+        document.getElementById('add-fiscal-year-btn'),
+        options
+      );
     }
 
     function setupSnapshot() {
@@ -880,6 +888,26 @@
             return ok && !isSetupDirty();
           },
           message: 'This table still has unsaved changes. Continue anyway?',
+        });
+        const addYearBtn = document.getElementById('add-fiscal-year-btn');
+        addYearBtn?.addEventListener('click', async () => {
+          if (leaveGuard && !(await leaveGuard.confirmLeave())) return;
+          addYearBtn.disabled = true;
+          try {
+            await window.ForecastFiscalYears.addYear({
+              button: addYearBtn,
+              includeAny: true,
+              labelPrefix: '',
+              onAdded: async () => {
+                document.getElementById('date-range-controls').hidden = !isAnyYearSelected();
+                await loadWorkbook();
+              },
+            });
+          } catch (err) {
+            setStatus('toolbar-status', err.message || 'Failed to add year', 'err');
+          } finally {
+            addYearBtn.disabled = false;
+          }
         });
         document.getElementById('new-ration-btn').addEventListener('click', startNewRation);
         document.getElementById('save-ration-btn').addEventListener('click', saveRation);

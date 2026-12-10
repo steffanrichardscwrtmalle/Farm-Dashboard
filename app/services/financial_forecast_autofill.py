@@ -375,7 +375,7 @@ def fill_financial_forecasts_from_data_sources(
 
     if all_budget_years:
         totals = {"updated": 0, "mappings_filled": 0, "skipped": 0}
-        for year in available_fiscal_years():
+        for year in available_fiscal_years(db):
             result = fill_financial_forecasts_from_data_sources(
                 db,
                 fiscal_year=year,

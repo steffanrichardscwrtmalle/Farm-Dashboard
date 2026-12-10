@@ -194,7 +194,7 @@ def list_ingredient_costs(
         })
 
     return {
-        **ration_period_meta(months, fiscal_year),
+        **ration_period_meta(months, fiscal_year, db=db),
         "categories": list_ingredient_categories(),
         "ingredients": ingredients,
         "rows": rows,

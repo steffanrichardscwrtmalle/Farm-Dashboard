@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.models import Base, BenchmarkForecastLine
 from app.services.benchmarking import (
     BENCHMARK_METRIC_KEYS,
+    add_forecast_fiscal_year,
+    available_fiscal_years,
     fiscal_year_months,
     forecast_period_cutoff,
     list_forecasts,
@@ -283,3 +285,34 @@ def test_save_forecasts_any_year_derives_fiscal_year(db: Session) -> None:
     }
     assert stored["2025-04-01"].fiscal_year == 2026
     assert stored["2026-05-01"].fiscal_year == 2027
+
+
+def test_available_fiscal_years_default_current_and_next(db: Session) -> None:
+    years = available_fiscal_years(db, today=dt.date(2026, 12, 10))
+    assert years == [2027, 2028]
+
+
+def test_add_forecast_fiscal_year_extends_options(db: Session) -> None:
+    today = dt.date(2026, 12, 10)
+    assert available_fiscal_years(db, today=today) == [2027, 2028]
+
+    created = add_forecast_fiscal_year(db, today=today)
+    assert created["created"] is True
+    assert created["fiscal_year"] == 2029
+    assert created["fiscal_year_options"] == [2027, 2028, 2029]
+    assert available_fiscal_years(db, today=today) == [2027, 2028, 2029]
+
+    again = add_forecast_fiscal_year(db, 2029, today=today)
+    assert again["created"] is False
+    assert again["fiscal_year_options"] == [2027, 2028, 2029]
+
+    jumped = add_forecast_fiscal_year(db, 2031, today=today)
+    assert jumped["created"] is True
+    assert jumped["fiscal_year"] == 2031
+    assert jumped["fiscal_year_options"] == [2027, 2028, 2029, 2030, 2031]
+
+
+def test_add_forecast_fiscal_year_rejects_too_far(db: Session) -> None:
+    today = dt.date(2026, 12, 10)
+    with pytest.raises(ValueError, match="cannot be later than"):
+        add_forecast_fiscal_year(db, 2040, today=today)

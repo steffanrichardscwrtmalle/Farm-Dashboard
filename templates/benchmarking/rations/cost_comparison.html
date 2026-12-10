@@ -96,6 +96,9 @@
         FY
         <select id="fiscal-year-select"></select>
       </label>
+      {% if can_edit %}
+      <button type="button" class="small" id="add-fiscal-year-btn" hidden>Add year</button>
+      {% endif %}
       <span id="date-range-controls" hidden>
         <label>
           From
@@ -116,7 +119,9 @@
 
   <p class="empty-state" id="load-error" hidden>Failed to load comparison data.</p>
 
+  <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
+    const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
     let comparisonData = null;
 
     function formatMoney(value) {
@@ -229,6 +234,10 @@
           <option value="${fy}"${String(fy) === selectedValue ? ' selected' : ''}>${fy}</option>
         `).join('');
       select.value = selectedValue;
+      window.ForecastFiscalYears?.syncAddYearButton(
+        document.getElementById('add-fiscal-year-btn'),
+        options
+      );
     }
 
     async function loadComparison() {
@@ -272,6 +281,27 @@
       document.getElementById('month-to').addEventListener('change', () => {
         if (isAnyYearSelected()) loadComparison();
       });
+      if (CAN_EDIT) {
+        const addYearBtn = document.getElementById('add-fiscal-year-btn');
+        addYearBtn?.addEventListener('click', async () => {
+          addYearBtn.disabled = true;
+          try {
+            await window.ForecastFiscalYears.addYear({
+              button: addYearBtn,
+              includeAny: true,
+              labelPrefix: '',
+              onAdded: async () => {
+                document.getElementById('date-range-controls').hidden = !isAnyYearSelected();
+                await loadComparison();
+              },
+            });
+          } catch (_) {
+            document.getElementById('load-error').hidden = false;
+          } finally {
+            addYearBtn.disabled = false;
+          }
+        });
+      }
     }
 
     init();
