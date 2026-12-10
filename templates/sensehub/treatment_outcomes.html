@@ -290,6 +290,9 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       background: #fff;
+      color: #1f2937;
+      font-size: 1.4rem;
+      line-height: 1;
       cursor: pointer;
     }
     .detail-grid {
@@ -316,8 +319,32 @@
         height: 100%;
         max-height: none;
         border-radius: 0;
+        padding: 0.75rem;
       }
+      .page-layout { gap: 0.75rem; }
+      .filter-panel {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem 0.6rem;
+        padding: 0.75rem;
+      }
+      .filter-panel > h2 { grid-column: 1 / -1; margin: 0; }
+      .filter-panel > .filter-wide { grid-column: 1 / -1; order: 1; }
+      .filter-section { margin-bottom: 0; }
+      .slicer-btn { min-height: 2.75rem; flex-direction: row; gap: 0.35rem; }
+      .filter-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+      .product-filter { flex-direction: row; flex-wrap: wrap; gap: 0.35rem 1rem; }
+      .product-filter label { min-height: 40px; }
+      .tick-option { min-height: 40px; font-size: 0.875rem; }
+      .chart-card,
+      .table-card { padding: 0.75rem 0.75rem 0.6rem; }
+      .chart-wrap { height: 280px; }
+      .unrecovered-table th,
+      .unrecovered-table td { font-size: 0.8rem; padding: 0.4rem 0.5rem; }
+      #events-table th,
+      #events-table td { font-size: 0.8rem; padding: 0.35rem 0.4rem; }
     }
+{% include "sensehub/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -354,7 +381,7 @@
           <option value="any">Any</option>
         </select>
       </div>
-      <div class="filter-section">
+      <div class="filter-section filter-wide">
         <span class="section-label">Treatment date range</span>
         <div class="date-inputs">
           <label>
@@ -369,7 +396,7 @@
           <input type="range" id="max-date-range" min="0" max="0" value="0">
         </div>
       </div>
-      <div class="filter-section">
+      <div class="filter-section filter-wide">
         <div class="filter-selects">
           <label>Starting health
             <select id="starting-band">
@@ -402,7 +429,7 @@
           </div>
         </div>
       </div>
-      <div class="filter-section">
+      <div class="filter-section filter-wide">
         <span class="section-label">Product</span>
         <fieldset class="product-filter" id="product-filter">
           <label>
@@ -419,7 +446,7 @@
           </label>
         </fieldset>
       </div>
-      <div class="filter-section filter-actions">
+      <div class="filter-section filter-actions filter-wide">
         <button type="button" id="apply-btn">Show outcomes</button>
       </div>
     </aside>
@@ -442,8 +469,8 @@
 
       <div class="table-card">
         <h3>Results by product</h3>
-        <div class="table-wrap">
-          <table class="summary-table" id="summary-table">
+        <div class="table-wrap m-cards-wrap">
+          <table class="summary-table m-cards" id="summary-table">
             <thead>
               <tr>
                 <th>Product</th>
@@ -464,7 +491,7 @@
       <div class="table-card">
         <h3>Not recovered by day 14</h3>
         <p class="note-line" id="unrecovered-meta">Calves that still had a health index below 85 after two weeks, and did not leave the herd.</p>
-        <div class="table-wrap">
+        <div class="table-wrap m-sticky-first">
           <table class="unrecovered-table" id="unrecovered-table">
             <thead>
               <tr>
@@ -888,6 +915,7 @@
       const offsets = (payload.curve && payload.curve.offsets) || [];
       chartEmpty.hidden = series.length > 0;
       if (typeof Chart === "undefined" || !canvas || !series.length) return;
+      const isPhone = window.matchMedia("(max-width: 768px)").matches;
       recoveryChart = new Chart(canvas, {
         type: "line",
         data: {
@@ -908,7 +936,7 @@
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: {
-            legend: { position: "top" },
+            legend: { position: "top", labels: isPhone ? { boxWidth: 14, padding: 8 } : {} },
             tooltip: {
               callbacks: {
                 label(context) {
@@ -934,6 +962,7 @@
             },
             x: {
               title: { display: true, text: "Days from first treatment" },
+              ticks: isPhone ? { maxRotation: 0, autoSkipPadding: 6 } : {},
             },
           },
         },
@@ -943,13 +972,13 @@
     function renderSummary(rows) {
       summaryBody.innerHTML = (rows || []).map((row) => `
         <tr class="${row.product === "total" ? "total-row" : ""}">
-          <td>${row.label}</td>
-          <td>${row.episodes}</td>
-          <td>${row.median_days_to_recover ?? "—"}</td>
-          <td>${fmtPct(row.recovered_by_day_7_pct, row.recovered_by_day_7, row.recovered_by_day_7_eligible)}</td>
-          <td>${fmtPct(row.recovered_by_day_14_pct, row.recovered_by_day_14, row.recovered_by_day_14_eligible)}</td>
-          <td>${fmtPct(row.relapsed_pct, row.relapsed, row.relapsed_eligible)}</td>
-          <td>${fmtPct(row.left_pct, row.left, row.episodes)}</td>
+          <td data-label="Product">${row.label}</td>
+          <td data-label="Episodes">${row.episodes}</td>
+          <td data-label="Median days to ≥85">${row.median_days_to_recover ?? "—"}</td>
+          <td data-label="Recovered by day 7">${fmtPct(row.recovered_by_day_7_pct, row.recovered_by_day_7, row.recovered_by_day_7_eligible)}</td>
+          <td data-label="Recovered by day 14">${fmtPct(row.recovered_by_day_14_pct, row.recovered_by_day_14, row.recovered_by_day_14_eligible)}</td>
+          <td data-label="Relapsed by day 21">${fmtPct(row.relapsed_pct, row.relapsed, row.relapsed_eligible)}</td>
+          <td data-label="Died / sold">${fmtPct(row.left_pct, row.left, row.episodes)}</td>
         </tr>
       `).join("");
       summaryEmpty.hidden = (rows || []).length > 0;
@@ -969,7 +998,7 @@
           <td>${row.age_days ?? "—"}</td>
           <td>${row.starting_health ?? "—"}</td>
           <td>${row.day14_health ?? "—"}</td>
-          <td>${row.remark || "—"}</td>
+          <td class="m-wrap">${row.remark || "—"}</td>
         </tr>
       `).join("");
       unrecoveredEmpty.hidden = unrecovered.length > 0;

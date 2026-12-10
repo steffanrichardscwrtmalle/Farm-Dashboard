@@ -52,6 +52,12 @@
     .status-ok { color: #15803d; }
     .status-err { color: #b91c1c; }
     .cull-row { padding: 0.22rem 0.45rem; font-size: 0.72rem; }
+    @media (max-width: 768px) {
+      #tags-table th,
+      #tags-table td { padding: 0.4rem 0.5rem; font-size: 0.8rem; }
+      .toolbar button { flex: 1 1 0; }
+    }
+{% include "sensehub/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -65,7 +71,7 @@
     {% endif %}
   </div>
   <p class="meta-line" id="status-line"></p>
-  <div class="table-wrap">
+  <div class="table-wrap {% if perms.action('sensehub.cull') %}m-sticky-pick{% else %}m-sticky-first{% endif %}">
     <table id="tags-table">
       <thead>
         <tr>
@@ -161,7 +167,7 @@
           <td>${row.age_days ?? "—"}</td>
           <td>${row.scr_tag || "None"}</td>
           <td>${row.days_with_assigned_tag ?? "—"}</td>
-          <td>${row.reason || "—"}</td>
+          <td class="m-wrap">${row.reason || "—"}</td>
           ${canCull ? `<td><button type="button" class="cull-row" data-id="${row.animal_id}" data-name="${row.id || ""}">Cull</button></td>` : ""}
         </tr>
       `).join("");

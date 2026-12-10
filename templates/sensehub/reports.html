@@ -71,6 +71,18 @@
     }
     .empty-state { padding: 1.5rem; color: var(--muted); text-align: center; }
     .action-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
+    @media (max-width: 768px) {
+      .page-layout { gap: 0.75rem; }
+      .filter-panel, .content-panel { padding: 0.75rem; }
+      .action-bar button { width: 100%; }
+      .report-btn { align-items: center; font-size: 0.875rem; }
+      .summary-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+      .summary-card { padding: 0.6rem 0.7rem; }
+      .summary-card .value { font-size: 1.25rem; }
+      #sensehub-table th,
+      #sensehub-table td { padding: 0.4rem 0.5rem; font-size: 0.8rem; }
+    }
+{% include "sensehub/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -91,7 +103,7 @@
     <div class="content-panel">
       <div class="summary-cards" id="summary-cards"></div>
       <h2 id="report-title">Report</h2>
-      <div class="table-wrap">
+      <div class="table-wrap m-sticky-first">
         <table id="sensehub-table">
           <thead></thead>
           <tbody></tbody>

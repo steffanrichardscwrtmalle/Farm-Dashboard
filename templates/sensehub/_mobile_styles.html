@@ -1,0 +1,142 @@
+    {# Shared phone layout for SenseHub pages; include inside extra_styles. Desktop is untouched. #}
+    @media screen and (max-width: 900px) {
+      .page-layout { grid-template-columns: minmax(0, 1fr); }
+      .page-layout > * { min-width: 0; }
+    }
+    @media screen and (max-width: 768px) {
+      .toolbar,
+      .action-bar {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .toolbar > .meta-line { flex: 1 1 100% !important; }
+      main button,
+      main select,
+      main .tick-trigger {
+        min-height: 40px;
+      }
+      main button:not(.slicer-btn):not(.summary-card):not(.report-btn):not(.btn-icon):not(.drawer-nav-btn):not(.drawer-close) {
+        padding: 0.5rem 0.85rem;
+        font-size: 0.875rem;
+      }
+      main input[type="number"],
+      main input[type="text"],
+      main input[type="date"],
+      main input:not([type]),
+      main select {
+        min-height: 40px;
+        font-size: 16px;
+      }
+      main input[type="checkbox"] {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+      main input[type="range"] { min-height: 32px; }
+      .btn-icon {
+        width: 40px !important;
+        height: 40px !important;
+      }
+      .table-wrap {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+      }
+
+      /* Horizontal scroller with the first column pinned. */
+      .m-sticky-first td,
+      .m-sticky-pick td { vertical-align: middle; }
+      .m-sticky-first tbody tr,
+      .m-sticky-pick tbody tr { background: var(--card); }
+      .m-sticky-first th:first-child,
+      .m-sticky-first td:first-child,
+      .m-sticky-pick th:first-child,
+      .m-sticky-pick td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: inherit;
+        box-shadow: inset -1px 0 0 var(--border), 4px 0 6px -4px rgba(15, 23, 42, 0.25);
+      }
+      .m-sticky-first thead th:first-child,
+      .m-sticky-pick thead th:first-child {
+        z-index: 3;
+        background: #1e3a5f;
+      }
+      /* Pin a narrow pick column plus the ID column next to it. */
+      .m-sticky-pick th:first-child,
+      .m-sticky-pick td:first-child {
+        width: 2.75rem;
+        min-width: 2.75rem;
+        max-width: 2.75rem;
+        box-shadow: none;
+      }
+      .m-sticky-pick th:nth-child(2),
+      .m-sticky-pick td:nth-child(2) {
+        position: sticky;
+        left: 2.75rem;
+        z-index: 1;
+        background: inherit;
+        box-shadow: inset -1px 0 0 var(--border), 4px 0 6px -4px rgba(15, 23, 42, 0.25);
+      }
+      .m-sticky-pick thead th:nth-child(2) {
+        z-index: 3;
+        background: #1e3a5f;
+      }
+      .m-wrap {
+        white-space: normal !important;
+        min-width: 10rem;
+        max-width: 14rem;
+        text-align: left !important;
+      }
+
+      /* Stacked cards: each row becomes a card, cells show their data-label. */
+      table.m-cards,
+      table.m-cards tbody,
+      table.m-cards tr,
+      table.m-cards td {
+        display: block;
+        width: 100%;
+      }
+      table.m-cards thead { display: none; }
+      table.m-cards tr {
+        margin: 0 0 0.6rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        overflow: hidden;
+      }
+      table.m-cards td {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 0.75rem;
+        padding: 0.45rem 0.7rem;
+        border-bottom: 1px solid var(--border);
+        text-align: right !important;
+        white-space: normal;
+      }
+      table.m-cards td:last-child { border-bottom: none; }
+      table.m-cards td::before {
+        content: attr(data-label);
+        flex-shrink: 0;
+        max-width: 55%;
+        font-weight: 600;
+        font-size: 0.78rem;
+        color: var(--muted);
+        text-align: left;
+      }
+      table.m-cards td:first-child {
+        background: #1e3a5f;
+        color: #fff;
+        font-weight: 700;
+      }
+      table.m-cards td:first-child::before { color: rgba(255, 255, 255, 0.75); }
+      table.m-cards tr.total-row td:first-child { background: #374151; }
+      .m-cards-wrap {
+        overflow: visible;
+        max-height: none;
+        border: none;
+      }
+    }

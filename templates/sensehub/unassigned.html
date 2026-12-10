@@ -157,6 +157,14 @@
       font-size: 0.75rem;
       line-height: 1.2;
     }
+    @media (max-width: 768px) {
+      #unassigned-table th,
+      #unassigned-table td { padding: 0.4rem 0.5rem; font-size: 0.8rem; }
+      #unassigned-table .scr-input { width: 6.5rem; max-width: 6.5rem; }
+      .scr-status { min-width: 0; }
+      .help-text { font-size: 0.78rem; }
+    }
+{% include "sensehub/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -191,7 +199,7 @@
         <button type="button" class="btn-compact" id="refresh-btn" title="Refresh from SenseHub">Refresh</button>
         {% endif %}
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap m-sticky-first">
         <table id="unassigned-table">
           <thead>
             <tr>
@@ -287,7 +295,7 @@
           </td>
           <td>${row.etag4 || "—"}</td>
           <td>${row.age_days ?? "—"}</td>
-          <td>${row.reason || "—"}</td>
+          <td class="m-wrap">${row.reason || "—"}</td>
         </tr>
       `).join("");
       emptyEl.hidden = (animals || []).length > 0;
