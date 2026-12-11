@@ -1,0 +1,460 @@
+{% extends "base.html" %}
+
+{% block page_heading %}{{ page_heading }}{% endblock %}
+
+{% block extra_styles %}
+    main { max-width: none; }
+    .page-layout {
+      display: grid;
+      grid-template-columns: minmax(240px, 1fr) minmax(0, 3fr);
+      gap: 1.5rem;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .page-layout { grid-template-columns: 1fr; } }
+    .sidebar-column { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    .content-panel { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    .filter-panel, .ef-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      min-width: 0;
+    }
+    .filter-panel h2, .ef-card h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+    .ef-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem 0.75rem; }
+    .ef-field { display: flex; flex-direction: column; min-width: 0; }
+    .ef-field label {
+      font-size: 0.8rem; font-weight: 600; color: var(--muted);
+      margin-bottom: 0.25rem; line-height: 1.25;
+    }
+    .ef-input-wrap { display: flex; align-items: center; gap: 0.3rem; }
+    .ef-input-wrap input {
+      width: 100%; min-width: 0; margin: 0;
+      padding: 0.45rem 0.5rem;
+      border: 1px solid var(--border); border-radius: 6px;
+      font-size: 0.9rem; font-variant-numeric: tabular-nums;
+    }
+    .ef-input-wrap input.changed { border-color: #5a9fd4; background: #f5f9fd; }
+    .ef-unit { font-weight: 400; }
+    .ef-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.75rem; }
+    .save-state { font-size: 0.8rem; color: var(--muted); }
+    .save-state.err { color: var(--danger); }
+    .help-text { font-size: 0.8125rem; color: var(--muted); line-height: 1.45; margin: 0; }
+    .help-text + .help-text { margin-top: 0.5rem; }
+
+    .ef-summary { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+    .ef-stat { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem 1rem; }
+    .ef-stat .label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+    .ef-stat .value { font-size: 1.5rem; font-weight: 700; color: var(--accent); margin-top: 0.2rem; font-variant-numeric: tabular-nums; }
+    .ef-stat .sub { font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
+    .ef-stat.best { border-color: #b7dfc9; background: var(--accent-light); }
+
+    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; -webkit-overflow-scrolling: touch; }
+    .ef-table { width: 100%; border-collapse: collapse; }
+    .ef-table th, .ef-table td {
+      padding: 0.5rem 0.65rem; text-align: right;
+      border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    .ef-table th:first-child, .ef-table td:first-child { text-align: left; }
+    .ef-table td { font-variant-numeric: tabular-nums; }
+    .ef-table thead th { background: #1e3a5f; color: #fff; font-weight: 600; }
+    .ef-table tbody tr.total-row td { background: #f0f4f8; font-weight: 700; border-top: 2px solid #1e3a5f; }
+    .ef-table tbody tr.best-row td { background: var(--accent-light); font-weight: 600; }
+    .dot { display: inline-block; width: 0.65rem; height: 0.65rem; border-radius: 50%; margin-right: 0.4rem; vertical-align: baseline; }
+    .dot.protein, .bar-fill.protein { background: #1a6b3c; }
+    .dot.lactose, .bar-fill.lactose { background: #5a9fd4; }
+    .dot.fat, .bar-fill.fat { background: #e0a243; }
+    .dot.litre, .bar-fill.litre { background: #8b5cf6; }
+
+    .bars { display: flex; flex-direction: column; gap: 0.65rem; }
+    .bar-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 4.5rem; gap: 0.6rem; align-items: center; }
+    .bar-label { font-size: 0.85rem; font-weight: 600; }
+    .bar-track { background: #eef1f4; border-radius: 6px; height: 1.6rem; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 6px; transition: width 0.25s ease; min-width: 2px; }
+    .bar-value { font-size: 0.9rem; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+    .reconcile { margin-top: 0.6rem; }
+    .reconcile.ok { color: #145530; }
+    .reconcile.warn { color: #92400e; }
+
+    @media (max-width: 768px) {
+      .page-layout { gap: 0.75rem; }
+      .ef-input-wrap input { font-size: 16px; min-height: 2.6rem; }
+      .ef-actions > button { flex: 1 1 auto; min-height: 2.75rem; }
+      .ef-summary { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+      .ef-stat .value { font-size: 1.2rem; }
+      .bar-row { grid-template-columns: 5rem minmax(0, 1fr) 4rem; }
+      .ef-table th, .ef-table td { padding: 0.45rem 0.5rem; font-size: 0.8rem; }
+    }
+{% endblock %}
+
+{% macro field(key, label, unit) -%}
+  <div class="ef-field">
+    <label for="ef-{{ key }}">{{ label }} <span class="ef-unit">({{ unit }})</span></label>
+    <div class="ef-input-wrap">
+      <input type="number" id="ef-{{ key }}" data-key="{{ key }}" step="any" min="0" inputmode="decimal" value="{{ energy_values[key] }}">
+    </div>
+  </div>
+{%- endmacro %}
+
+{% block content %}
+  <div class="page-layout">
+    <div class="sidebar-column">
+      <aside class="filter-panel">
+        <h2>Milk contract</h2>
+        <div class="ef-fields">
+          {{ field("protein_ppl_per_pct", "Protein", "p per 1% per L") }}
+          {{ field("fat_ppl_per_pct", "Fat", "p per 1% per L") }}
+          {{ field("volume_ppl", "Volume (liquid)", "p / L") }}
+        </div>
+      </aside>
+      <aside class="filter-panel">
+        <h2>Assumptions</h2>
+        <div class="ef-fields">
+          {{ field("density_kg_per_l", "Milk density", "kg / L") }}
+          {{ field("lactose_pct", "Lactose", "%") }}
+        </div>
+      </aside>
+      <aside class="filter-panel">
+        <h2>Energy content</h2>
+        <div class="ef-fields">
+          {{ field("protein_mj_per_kg", "Protein", "MJ / kg") }}
+          {{ field("lactose_mj_per_kg", "Lactose", "MJ / kg") }}
+          {{ field("fat_mj_per_kg", "Fat", "MJ / kg") }}
+        </div>
+      </aside>
+      <aside class="filter-panel">
+        <h2>Production (per cow)</h2>
+        <div class="ef-fields">
+          {{ field("litres_per_cow_day", "Yield", "L / day") }}
+          {{ field("fat_pct", "Fat", "%") }}
+          {{ field("protein_pct", "Protein", "%") }}
+        </div>
+        <div class="ef-actions">
+          <button type="button" class="secondary small" id="reset-btn">Reset to defaults</button>
+          <span class="save-state" id="save-state" aria-live="polite">Changes save automatically</span>
+        </div>
+      </aside>
+    </div>
+
+    <section class="content-panel">
+      <div class="ef-summary">
+        <div class="ef-stat best">
+          <div class="label">Best return per MJ</div>
+          <div class="value" id="sum-best">–</div>
+          <div class="sub" id="sum-best-sub"></div>
+        </div>
+        <div class="ef-stat">
+          <div class="label">Milk price</div>
+          <div class="value" id="sum-ppl">–</div>
+          <div class="sub">at current yield &amp; composition</div>
+        </div>
+        <div class="ef-stat">
+          <div class="label">Revenue per cow</div>
+          <div class="value" id="sum-daily">–</div>
+          <div class="sub" id="sum-daily-sub"></div>
+        </div>
+        <div class="ef-stat">
+          <div class="label">Best lever to push</div>
+          <div class="value" id="sum-lever">–</div>
+          <div class="sub" id="sum-lever-sub"></div>
+        </div>
+      </div>
+
+      <div class="ef-card">
+        <h2>Revenue per 100 MJ of energy</h2>
+        <div class="bars" id="mj-bars"></div>
+      </div>
+
+      <div class="ef-card">
+        <h2>Value of each component</h2>
+        <div class="table-wrap">
+          <table class="ef-table">
+            <thead>
+              <tr>
+                <th>Component</th>
+                <th>£ / kg</th>
+                <th>MJ / kg</th>
+                <th>£ / 100 MJ</th>
+                <th>vs best</th>
+              </tr>
+            </thead>
+            <tbody id="value-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="ef-card">
+        <h2>Check against production (per cow per day)</h2>
+        <div class="table-wrap">
+          <table class="ef-table">
+            <thead>
+              <tr>
+                <th>Component</th>
+                <th>%</th>
+                <th>kg / day</th>
+                <th>MJ / day</th>
+                <th>£ / day</th>
+                <th>p / L</th>
+                <th>Share</th>
+              </tr>
+            </thead>
+            <tbody id="prod-body"></tbody>
+          </table>
+        </div>
+        <p class="help-text reconcile" id="reconcile"></p>
+      </div>
+
+      <div class="ef-card">
+        <h2>What to push for</h2>
+        <div class="table-wrap">
+          <table class="ef-table">
+            <thead>
+              <tr>
+                <th>Change (per cow)</th>
+                <th>Extra £ / day</th>
+                <th>Extra p / L</th>
+                <th>Extra MJ / day</th>
+                <th>£ / 100 MJ</th>
+              </tr>
+            </thead>
+            <tbody id="lever-body"></tbody>
+          </table>
+        </div>
+        <p class="help-text" style="margin-top:0.6rem">
+          Extra MJ is the energy in the milk itself (not the feed needed to make it).
+          The lever with the highest £ per 100 MJ pays best for each unit of energy the
+          cow has to put into milk. +1 L assumes the same fat, protein and lactose %.
+        </p>
+      </div>
+      <aside class="ef-card">
+        <h2>About</h2>
+        <p class="help-text">
+          Works out which milk component earns the most per unit of energy the cow
+          puts into it. Revenue per kg comes from the contract rates divided by milk
+          density; the volume payment is credited to lactose because lactose drives
+          milk volume.
+        </p>
+        <p class="help-text">
+          Revenue per 100 MJ = £ per kg ÷ MJ per kg × 100. Use the production figures
+          to check the formula reproduces your milk price.
+        </p>
+      </aside>
+    </section>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const DEFAULTS = {{ energy_defaults | tojson }};
+  const inputs = Array.from(document.querySelectorAll("input[data-key]"));
+  const saveState = document.getElementById("save-state");
+  const COMPONENTS = [
+    { key: "protein", label: "Protein" },
+    { key: "lactose", label: "Lactose (volume)" },
+    { key: "fat", label: "Fat" },
+  ];
+
+  const gbp = (v) => "£" + v.toFixed(2);
+  const fmt = (v, dp) => (Number.isFinite(v) ? v.toFixed(dp) : "–");
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function readValues() {
+    const v = {};
+    inputs.forEach((el) => {
+      const n = parseFloat(el.value);
+      v[el.dataset.key] = Number.isFinite(n) ? n : NaN;
+      el.classList.toggle("changed", Number.isFinite(n) && Math.abs(n - DEFAULTS[el.dataset.key]) > 1e-9);
+    });
+    return v;
+  }
+
+  function calculate(v) {
+    const d = v.density_kg_per_l;
+    // Contract rates are pence per 1% per litre, so £/kg of component = rate / density.
+    const perKg = {
+      protein: v.protein_ppl_per_pct / d,
+      fat: v.fat_ppl_per_pct / d,
+      lactose: v.volume_ppl / (d * v.lactose_pct),
+    };
+    const mjPerKg = { protein: v.protein_mj_per_kg, lactose: v.lactose_mj_per_kg, fat: v.fat_mj_per_kg };
+    const per100Mj = {};
+    COMPONENTS.forEach((c) => { per100Mj[c.key] = (perKg[c.key] / mjPerKg[c.key]) * 100; });
+
+    const L = v.litres_per_cow_day;
+    const pct = { protein: v.protein_pct, fat: v.fat_pct, lactose: v.lactose_pct };
+    const prod = {};
+    COMPONENTS.forEach((c) => {
+      const kg = L * d * pct[c.key] / 100;
+      prod[c.key] = { pct: pct[c.key], kg, mj: kg * mjPerKg[c.key], gbp: kg * perKg[c.key] };
+    });
+    const totalKg = prod.protein.kg + prod.fat.kg + prod.lactose.kg;
+    const totalMj = prod.protein.mj + prod.fat.mj + prod.lactose.mj;
+    const totalGbp = prod.protein.gbp + prod.fat.gbp + prod.lactose.gbp;
+    const contractGbp = L * (v.protein_ppl_per_pct * v.protein_pct + v.fat_ppl_per_pct * v.fat_pct + v.volume_ppl) / 100;
+
+    const levers = [
+      {
+        key: "protein", label: "+0.1% protein",
+        gbp: L * 0.1 * v.protein_ppl_per_pct / 100,
+        mj: L * d * 0.001 * v.protein_mj_per_kg,
+      },
+      {
+        key: "fat", label: "+0.1% fat",
+        gbp: L * 0.1 * v.fat_ppl_per_pct / 100,
+        mj: L * d * 0.001 * v.fat_mj_per_kg,
+      },
+      {
+        key: "litre", label: "+1 L (same composition)",
+        gbp: L > 0 ? totalGbp / L : 0,
+        mj: L > 0 ? totalMj / L : 0,
+      },
+    ];
+    levers.forEach((lv) => {
+      // An extra litre at the same composition leaves the price per litre unchanged.
+      lv.ppl = lv.key === "litre" || L <= 0 ? NaN : (lv.gbp / L) * 100;
+      lv.per100Mj = lv.mj > 0 ? (lv.gbp / lv.mj) * 100 : 0;
+    });
+
+    return { perKg, mjPerKg, per100Mj, prod, totalKg, totalMj, totalGbp, contractGbp, levers, L };
+  }
+
+  function render() {
+    const v = readValues();
+    const bad = Object.values(v).some((n) => !Number.isFinite(n)) ||
+      v.density_kg_per_l <= 0 || v.lactose_pct <= 0 ||
+      v.protein_mj_per_kg <= 0 || v.lactose_mj_per_kg <= 0 || v.fat_mj_per_kg <= 0;
+    if (bad) {
+      document.getElementById("sum-best").textContent = "–";
+      document.getElementById("sum-best-sub").textContent = "Check inputs – density, lactose and MJ values must be above 0";
+      return false;
+    }
+    const r = calculate(v);
+    const ranked = COMPONENTS.slice().sort((a, b) => r.per100Mj[b.key] - r.per100Mj[a.key]);
+    const best = ranked[0];
+    const bestVal = r.per100Mj[best.key];
+
+    document.getElementById("sum-best").textContent = best.label.replace(" (volume)", "");
+    document.getElementById("sum-best-sub").textContent =
+      gbp(bestVal) + " per 100 MJ — " + (r.per100Mj[ranked[1].key] > 0 ? (bestVal / r.per100Mj[ranked[1].key]).toFixed(1) + "× " + ranked[1].label.replace(" (volume)", "").toLowerCase() : "");
+    document.getElementById("sum-ppl").textContent = r.L > 0 ? (r.totalGbp / r.L * 100).toFixed(2) + "p/L" : "–";
+    document.getElementById("sum-daily").textContent = gbp(r.totalGbp);
+    document.getElementById("sum-daily-sub").textContent = "per day from " + fmt(r.L, 1) + " L";
+
+    const maxBar = Math.max(...COMPONENTS.map((c) => r.per100Mj[c.key]), 1e-9);
+    document.getElementById("mj-bars").innerHTML = ranked.map((c) => (
+      '<div class="bar-row">' +
+        '<span class="bar-label">' + esc(c.label.replace(" (volume)", "")) + '</span>' +
+        '<div class="bar-track"><div class="bar-fill ' + c.key + '" style="width:' + (r.per100Mj[c.key] / maxBar * 100).toFixed(1) + '%"></div></div>' +
+        '<span class="bar-value">' + gbp(r.per100Mj[c.key]) + '</span>' +
+      '</div>'
+    )).join("");
+
+    document.getElementById("value-body").innerHTML = ranked.map((c) => (
+      '<tr class="' + (c.key === best.key ? "best-row" : "") + '">' +
+        '<td><span class="dot ' + c.key + '"></span>' + esc(c.label) + '</td>' +
+        '<td>' + gbp(r.perKg[c.key]) + '</td>' +
+        '<td>' + fmt(r.mjPerKg[c.key], 2) + '</td>' +
+        '<td>' + gbp(r.per100Mj[c.key]) + '</td>' +
+        '<td>' + (c.key === best.key ? "Best" : fmt(r.per100Mj[c.key] / bestVal * 100, 0) + "%") + '</td>' +
+      '</tr>'
+    )).join("");
+
+    const prodRows = ["protein", "fat", "lactose"].map((k) => {
+      const p = r.prod[k];
+      const label = COMPONENTS.find((c) => c.key === k).label;
+      return '<tr>' +
+        '<td><span class="dot ' + k + '"></span>' + esc(label) + '</td>' +
+        '<td>' + fmt(p.pct, 2) + '</td>' +
+        '<td>' + fmt(p.kg, 3) + '</td>' +
+        '<td>' + fmt(p.mj, 1) + '</td>' +
+        '<td>' + gbp(p.gbp) + '</td>' +
+        '<td>' + (r.L > 0 ? fmt(p.gbp / r.L * 100, 2) : "–") + '</td>' +
+        '<td>' + (r.totalGbp > 0 ? fmt(p.gbp / r.totalGbp * 100, 0) + "%" : "–") + '</td>' +
+      '</tr>';
+    });
+    prodRows.push('<tr class="total-row">' +
+      '<td>Total</td><td></td>' +
+      '<td>' + fmt(r.totalKg, 3) + '</td>' +
+      '<td>' + fmt(r.totalMj, 1) + '</td>' +
+      '<td>' + gbp(r.totalGbp) + '</td>' +
+      '<td>' + (r.L > 0 ? fmt(r.totalGbp / r.L * 100, 2) : "–") + '</td>' +
+      '<td>100%</td></tr>');
+    document.getElementById("prod-body").innerHTML = prodRows.join("");
+
+    const rec = document.getElementById("reconcile");
+    const diff = Math.abs(r.totalGbp - r.contractGbp);
+    rec.className = "help-text reconcile " + (diff < 0.005 ? "ok" : "warn");
+    rec.textContent = "Contract check: " + fmt(r.L, 1) + " L × (" +
+      fmt(v.protein_pct, 2) + "% × " + fmt(v.protein_ppl_per_pct, 2) + "p + " +
+      fmt(v.fat_pct, 2) + "% × " + fmt(v.fat_ppl_per_pct, 2) + "p + " +
+      fmt(v.volume_ppl, 2) + "p) = " + gbp(r.contractGbp) +
+      (diff < 0.005 ? " — matches the component total (lactose line = volume payment)." : " — differs from component total by " + gbp(diff) + ".");
+
+    const levers = r.levers.slice().sort((a, b) => b.per100Mj - a.per100Mj);
+    const bestLever = levers[0];
+    document.getElementById("lever-body").innerHTML = levers.map((lv) => (
+      '<tr class="' + (lv === bestLever ? "best-row" : "") + '">' +
+        '<td><span class="dot ' + lv.key + '"></span>' + esc(lv.label) + '</td>' +
+        '<td>' + gbp(lv.gbp) + '</td>' +
+        '<td>' + fmt(lv.ppl, 2) + '</td>' +
+        '<td>' + fmt(lv.mj, 2) + '</td>' +
+        '<td>' + gbp(lv.per100Mj) + '</td>' +
+      '</tr>'
+    )).join("");
+    document.getElementById("sum-lever").textContent = bestLever.label.replace(" (same composition)", "");
+    document.getElementById("sum-lever-sub").textContent =
+      "+" + gbp(bestLever.gbp) + "/cow/day, " + gbp(bestLever.per100Mj) + " per 100 MJ";
+    return true;
+  }
+
+  let saveTimer = null;
+  function setSaveState(text, isError) {
+    saveState.textContent = text;
+    saveState.classList.toggle("err", !!isError);
+  }
+
+  async function save() {
+    const v = readValues();
+    const values = {};
+    Object.keys(v).forEach((k) => { if (Number.isFinite(v[k])) values[k] = v[k]; });
+    setSaveState("Saving…");
+    try {
+      const res = await fetch("/api/milk-statements/energy-formula", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ values }),
+      });
+      if (res.status === 401) {
+        window.location.href = "/login?next=" + encodeURIComponent(window.location.pathname);
+        return;
+      }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      setSaveState("Saved");
+    } catch (err) {
+      setSaveState("Could not save (" + err.message + ")", true);
+    }
+  }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    setSaveState("Unsaved changes…");
+    saveTimer = setTimeout(() => { if (render()) save(); }, 800);
+  }
+
+  inputs.forEach((el) => {
+    el.addEventListener("input", () => { render(); scheduleSave(); });
+  });
+
+  document.getElementById("reset-btn").addEventListener("click", () => {
+    inputs.forEach((el) => { el.value = DEFAULTS[el.dataset.key]; });
+    render();
+    clearTimeout(saveTimer);
+    save();
+  });
+
+  render();
+})();
+</script>
+{% endblock %}

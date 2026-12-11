@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,11 @@ from app.auth.permissions import (
 )
 from app.db import SessionLocal, get_db
 from app.models import MilkStatement, User
+from app.services.milk_energy_formula import DEFAULTS as ENERGY_FORMULA_DEFAULTS
+from app.services.milk_energy_formula import (
+    load_energy_formula_settings,
+    save_energy_formula_settings,
+)
 from app.services.milk_statements import list_milk_statements
 from app.services.milk_statements_import import (
     get_import_status,
@@ -121,3 +127,23 @@ async def api_upload_milk_statements(
         raise HTTPException(
             status_code=500, detail=f"Upload failed: {type(exc).__name__}: {exc}"
         ) from exc
+
+
+@router.get("/energy-formula")
+def api_energy_formula_settings(
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_page(PAGE_MILK_STATEMENTS)),
+):
+    return {
+        "values": load_energy_formula_settings(db),
+        "defaults": dict(ENERGY_FORMULA_DEFAULTS),
+    }
+
+
+@router.put("/energy-formula")
+def api_save_energy_formula_settings(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_page(PAGE_MILK_STATEMENTS)),
+):
+    return {"values": save_energy_formula_settings(db, payload.get("values", payload))}

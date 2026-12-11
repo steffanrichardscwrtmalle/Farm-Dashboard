@@ -1764,6 +1764,31 @@ def milk_quality_statements_page(request: Request):
     )
 
 
+@app.get("/milk-quality/energy-formula", response_class=HTMLResponse)
+def milk_quality_energy_formula_page(request: Request):
+    if denied := _page_guard(request, PAGE_MILK_STATEMENTS):
+        return denied
+    from app.services.milk_energy_formula import DEFAULTS, load_energy_formula_settings
+
+    with SessionLocal() as db:
+        values = load_energy_formula_settings(db)
+    return templates.TemplateResponse(
+        request,
+        "milk_quality/energy_formula.html",
+        _template_ctx(
+            request,
+            page_heading="Energy Formula",
+            energy_values=values,
+            energy_defaults=dict(DEFAULTS),
+            **_milk_quality_context(
+                "Energy Formula",
+                "energy-formula",
+                "Energy Formula",
+            ),
+        ),
+    )
+
+
 @app.get("/parlour/shift-summary", response_class=HTMLResponse)
 def parlour_shift_summary_page(request: Request):
     if denied := _page_guard(request, PAGE_PARLOUR):
