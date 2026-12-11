@@ -380,6 +380,7 @@
       overflow: auto;
       border: 1px solid var(--border);
     }
+{% include "benchmarking/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -427,12 +428,12 @@
     </div>
     <div class="field">
       <label for="add-farm-size">Farm size (acres)</label>
-      <input id="add-farm-size" name="farm_size" type="number" min="0" step="0.01" required placeholder="0">
+      <input id="add-farm-size" name="farm_size" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" min="0" step="0.01" required placeholder="0">
       <span class="muted" style="font-size:0.68rem">Use 0 for buildings / houses</span>
     </div>
     <div class="field">
       <label for="add-payment-day">Payment day</label>
-      <input id="add-payment-day" name="payment_day" type="number" min="1" max="31" step="1" required value="1">
+      <input id="add-payment-day" name="payment_day" inputmode="numeric" pattern="[0-9]*" min="1" max="31" step="1" required value="1">
     </div>
     <button type="submit">Add land</button>
   </form>
@@ -765,11 +766,11 @@
           data-agreement-id="${row.id}" value="${esc(row.farm_name)}">
       </td>
       <td class="sticky-col col-size">
-        <input class="size-input meta-farm-size" type="number" min="0" step="0.01"
+        <input class="size-input meta-farm-size" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" min="0" step="0.01"
           data-agreement-id="${row.id}" value="${esc(row.farm_size)}">
       </td>
       <td class="sticky-col col-day">
-        <input class="size-input meta-payment-day" type="number" min="1" max="31" step="1"
+        <input class="size-input meta-payment-day" inputmode="numeric" pattern="[0-9]*" min="1" max="31" step="1"
           data-agreement-id="${row.id}" value="${esc(payDay)}" aria-label="Payment day">
       </td>`;
   }

@@ -872,6 +872,84 @@
       justify-content: flex-end;
       gap: 0.5rem;
     }
+{% include "benchmarking/_mobile_styles.html" %}
+    @media screen and (max-width: 768px) {
+      .forecasts-page { min-height: 0; }
+      .options-grid { grid-template-columns: minmax(0, 1fr); }
+      .grid-4 { grid-template-columns: minmax(0, 1fr); }
+      .card > .mapping-actions:first-child > h2 { flex: 1 1 100%; }
+      .card > .mapping-actions:first-child > .mapping-actions { flex: 1 1 100%; }
+      #search-mappings { flex: 1 1 10rem; width: auto !important; }
+      .data-source-dropdown { max-width: none; }
+      .data-source-trigger { min-height: 44px; font-size: 0.9rem; }
+      #farm-edit-hint { display: none; }
+      .grid-toolbar { font-size: 0.9rem; }
+      .grid-toolbar select { font-size: 16px; padding: 0.3rem 0.4rem; }
+      .grid-panel { padding: 0.35rem; }
+
+      /* Item type / Band / Group are dropped on phones; the group name tops its first heading. */
+      .grid-table .col-item-type,
+      .grid-table .col-band,
+      .grid-table .col-group,
+      .comparison-table .col-item-type,
+      .comparison-table .col-band,
+      .comparison-table .col-group { display: none; }
+      .grid-table .col-heading,
+      .comparison-table .col-heading {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-overflow: clip;
+        font-size: 0.78rem;
+        line-height: 1.2;
+      }
+      .comparison-table .col-heading {
+        left: 0;
+        width: 7.75rem;
+        min-width: 7.75rem;
+        max-width: 7.75rem;
+      }
+      .comparison-table thead th { white-space: normal; }
+      .comparison-table .ppl-col { min-width: 3.75rem; }
+      .comparison-table .diff-col { min-width: 4.25rem; }
+      .grid-table td.col-heading[data-group]::before,
+      .comparison-table td.col-heading[data-group]::before {
+        content: attr(data-group);
+        display: block;
+        margin-bottom: 0.1rem;
+        font-size: 0.62rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: #64748b;
+      }
+      .grid-table .month-col,
+      .summary-table .month-col {
+        width: 5.75rem;
+        min-width: 5.75rem;
+        max-width: 5.75rem;
+      }
+      .grid-table input {
+        padding: 0.1rem 0.25rem;
+        font-size: 16px;
+      }
+      .summary-table .summary-label {
+        white-space: normal;
+        line-height: 1.2;
+      }
+      .comparison-table th,
+      .comparison-table td { padding: 0.3rem 0.4rem; }
+      .comparison-totals-table .metric-col {
+        min-width: 8rem;
+        white-space: normal;
+      }
+      .comparison-totals-table .amount-col,
+      .comparison-totals-table .ppl-col,
+      .comparison-totals-table .diff-col { min-width: 5rem; }
+      .inflation-stepper button {
+        width: 2.75rem;
+        height: 2.75rem;
+      }
+    }
 {% endblock %}
 
 {% block content %}
@@ -970,8 +1048,8 @@
         </div>
         {% endif %}
       </div>
-      <div class="table-wrap" data-page-scroll>
-        <table>
+      <div class="table-wrap m-cards-wrap" data-page-scroll>
+        <table class="m-cards">
           <thead>
             <tr>
               <th>Heading</th>
@@ -1132,6 +1210,8 @@
   <script src="/static/js/forecast-fiscal-years.js"></script>
   <script>
     const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
+    const PHONE_MEDIA = window.matchMedia('(max-width: 768px)');
+    const PHONE_HEADING_MAX_PX = 136;
 
     let itemTypeOptions = [];
     let bandOptions = [];
@@ -1527,27 +1607,27 @@
       document.getElementById('mapping-count').textContent = allMappings.length;
       const tbody = document.getElementById('mappings-body');
       if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="${CAN_EDIT ? 6 : 5}" class="muted">No mappings found.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${CAN_EDIT ? 6 : 5}" class="muted m-card-empty">No mappings found.</td></tr>`;
         return;
       }
       tbody.innerHTML = filtered.map(r => `
         <tr data-id="${r.id}">
-          <td>${CAN_EDIT
+          <td data-label="Heading">${CAN_EDIT
             ? `<select data-field="heading" style="width:100%;margin:0">${buildSelectOptions(headingOptions, r.heading, 'Select heading…')}</select>`
             : esc(r.heading)}</td>
-          <td>${CAN_EDIT
+          <td data-label="Item type">${CAN_EDIT
             ? `<select data-field="item_type" style="width:100%;margin:0">${buildSelectOptions(itemTypeOptions, r.item_type, 'Select item type…')}</select>`
             : esc(r.item_type)}</td>
-          <td>${CAN_EDIT
+          <td data-label="Band">${CAN_EDIT
             ? `<select data-field="band" style="width:100%;margin:0">${buildSelectOptions(bandOptions, r.band, 'Select band…')}</select>`
             : esc(r.band)}</td>
-          <td>${CAN_EDIT
+          <td data-label="Group">${CAN_EDIT
             ? `<select data-field="group" style="width:100%;margin:0">${buildSelectOptions(groupOptions, r.group, 'Select group…')}</select>`
             : esc(r.group)}</td>
-          <td>${CAN_EDIT
+          <td data-label="Data source">${CAN_EDIT
             ? buildDataSourceDropdown(r.data_sources || [])
             : esc((r.data_sources || []).map(dataSourceKeyToLabel).join(', ') || '—')}</td>
-          ${CAN_EDIT ? `<td><button class="small danger" data-delete-mapping="${r.id}">Del</button></td>` : ''}
+          ${CAN_EDIT ? `<td class="m-card-actions"><button class="small danger" data-delete-mapping="${r.id}">Del</button></td>` : ''}
         </tr>
       `).join('');
       tbody.querySelectorAll('.data-source-dropdown').forEach(initDataSourceDropdown);
@@ -1833,7 +1913,7 @@
         if (meta.showGroup) {
           labelCells += `<td class="sticky-col col-group span-group" rowspan="${meta.group}">${esc(row.group)}</td>`;
         }
-        labelCells += `<td class="sticky-col col-heading">${esc(row.heading)}</td>`;
+        labelCells += `<td class="sticky-col col-heading"${meta.showGroup ? ` data-group="${attrEsc(row.group)}"` : ''}>${esc(row.heading)}</td>`;
 
         const isLitresRow = row.item_type === 'Data' && (row.heading || '').toLowerCase().includes('litre');
         if (isLitresRow) {
@@ -1903,7 +1983,9 @@
       const head = document.getElementById('forecast-grid-head');
       if (!table || !head) return;
 
-      const cols = ['col-item-type', 'col-band', 'col-group', 'col-heading'];
+      // Phones hide the Item type / Band / Group columns, leaving Heading pinned on its own.
+      const phone = PHONE_MEDIA.matches;
+      const cols = phone ? ['col-heading'] : ['col-item-type', 'col-band', 'col-group', 'col-heading'];
       const probe = document.createElement('span');
       probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;';
       document.body.appendChild(probe);
@@ -1928,7 +2010,8 @@
 
       let left = 0;
       cols.forEach((cls, i) => {
-        const w = Math.max(widths[i] || 40, 28);
+        let w = Math.max(widths[i] || 40, 28);
+        if (phone) w = Math.min(w, PHONE_HEADING_MAX_PX);
         document.querySelectorAll(`.grid-table .${cls}`).forEach(el => {
           el.style.left = `${left}px`;
           el.style.width = `${w}px`;
@@ -2028,7 +2111,7 @@
           span.showGroup
             ? `<td class="sticky-col col-group span-group" rowspan="${span.group}">${esc(row.group)}</td>`
             : '',
-          `<td class="sticky-col col-heading${CAN_EDIT && !combined && !isAuto ? ' heading-menu-target' : ''}" data-mapping-id="${row.mapping_id}" data-row-idx="${rowIdx}"${CAN_EDIT && !combined && !isAuto ? ' title="Right-click to copy last year’s budget"' : ''}>${esc(row.heading)}</td>`,
+          `<td class="sticky-col col-heading${CAN_EDIT && !combined && !isAuto ? ' heading-menu-target' : ''}"${span.showGroup ? ` data-group="${attrEsc(row.group)}"` : ''} data-mapping-id="${row.mapping_id}" data-row-idx="${rowIdx}"${CAN_EDIT && !combined && !isAuto ? ' title="Right-click to copy last year’s budget"' : ''}>${esc(row.heading)}</td>`,
         ].join('');
 
         const isCurrency = row.item_type !== 'Data';
@@ -3952,6 +4035,10 @@
 
     async function init() {
       bindDataSourceDropdowns();
+      PHONE_MEDIA.addEventListener('change', () => {
+        updateStickyLabelOffsets();
+        updateGridScrollLayout();
+      });
       if (CAN_EDIT) {
         leaveGuard = bindUnsavedGuard({
           isDirty: hasUnsavedWork,

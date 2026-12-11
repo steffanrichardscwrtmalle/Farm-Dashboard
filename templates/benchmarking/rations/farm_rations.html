@@ -212,6 +212,7 @@
       color: var(--muted);
       font-size: 0.9rem;
     }
+{% include "benchmarking/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -405,7 +406,7 @@
       const val = value == null ? '' : value;
       const disabled = CAN_EDIT ? '' : ' disabled';
       const carriedAttr = carried ? ' data-carried="1"' : '';
-      return `<input type="number" step="any" min="0"
+      return `<input inputmode="decimal" step="any" min="0"
         data-month="${month}" data-ingredient-id="${ingredientId}" data-row-idx="${rowIdx}"
         value="${val}"${carriedAttr}${disabled}>`;
     }

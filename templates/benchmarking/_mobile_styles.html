@@ -1,0 +1,218 @@
+    {# Shared phone layout for Budgets pages; include at the end of extra_styles. Desktop is untouched. #}
+    @media screen and (max-width: 768px) {
+      main { min-width: 0; }
+      main > * { max-width: 100%; }
+
+      .page-tabs,
+      .metric-tabs,
+      .ration-tabs,
+      .grid-toolbar,
+      .benchmark-toolbar,
+      .cropping-toolbar,
+      .ingredients-toolbar,
+      .farm-rations-toolbar,
+      .comparison-toolbar,
+      .stock-cash-toolbar,
+      .feed-toolbar,
+      .milk-toolbar,
+      .hp-toolbar,
+      .so-toolbar,
+      .payments-filters,
+      .mapping-actions,
+      .panel-actions,
+      .form-actions,
+      .setup-actions,
+      .library-actions {
+        flex-wrap: wrap;
+        row-gap: 0.5rem;
+      }
+      main td .actions,
+      main td .row-actions { flex-wrap: nowrap; }
+      .page-tabs { overflow-x: visible; }
+      .page-tabs > .page-tab {
+        flex: 1 1 0;
+        min-width: 0;
+        padding-left: 0.4rem;
+        padding-right: 0.4rem;
+        white-space: normal;
+        line-height: 1.2;
+      }
+
+      /* Tap targets: 44px controls, 16px text so iOS does not zoom on focus. */
+      main button,
+      main select,
+      main a.btn,
+      main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]) {
+        min-height: 44px;
+      }
+      main select,
+      main textarea,
+      main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]) {
+        font-size: 16px;
+      }
+      main button:not(.cuts-link):not(.cost-alloc-cell) {
+        padding-top: 0.5rem;
+        padding-bottom: 0.5rem;
+      }
+      main button.small {
+        padding-left: 0.75rem;
+        padding-right: 0.75rem;
+        font-size: 0.85rem;
+      }
+      main input[type="checkbox"],
+      main input[type="radio"] {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+      main input[type="range"] { min-height: 32px; }
+      main input[type="month"],
+      main input[type="date"] { min-width: 9.5rem; }
+      main label:has(> input[type="checkbox"]),
+      main label:has(> input[type="radio"]) {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      /* Wide tables scroll sideways inside their wrapper, never the page. */
+      .table-wrap,
+      .summary-wrap,
+      .comparison-table-wrap,
+      .comparison-totals-wrap,
+      [data-page-scroll] {
+        max-width: 100%;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+      }
+
+      /* Horizontal scroller with the first column pinned. */
+      .m-sticky-first tbody tr,
+      .m-sticky-first tfoot tr { background: var(--card); }
+      .m-sticky-first th:first-child,
+      .m-sticky-first td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        box-shadow: inset -1px 0 0 var(--border), 4px 0 6px -4px rgba(15, 23, 42, 0.25);
+      }
+      .m-sticky-first td:first-child { background: inherit; }
+      .m-sticky-first thead th:first-child { z-index: 4; }
+      /* Pin a short first column (e.g. Business) plus the name column next to it. */
+      .m-sticky-two tbody tr,
+      .m-sticky-two tfoot tr { background: var(--card); }
+      .m-sticky-two th:first-child,
+      .m-sticky-two td:first-child,
+      .m-sticky-two th:nth-child(2),
+      .m-sticky-two td:nth-child(2) {
+        position: sticky;
+        z-index: 2;
+      }
+      .m-sticky-two td:first-child,
+      .m-sticky-two td:nth-child(2) { background: inherit; }
+      .m-sticky-two th:first-child,
+      .m-sticky-two td:first-child {
+        left: 0;
+        width: 4rem;
+        min-width: 4rem;
+        max-width: 4rem;
+        box-sizing: border-box;
+        padding-left: 0.35rem;
+        padding-right: 0.35rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .m-sticky-two th:nth-child(2),
+      .m-sticky-two td:nth-child(2) {
+        left: 4rem;
+        min-width: 7rem;
+        max-width: 9.5rem;
+        white-space: normal;
+        box-shadow: inset -1px 0 0 var(--border), 4px 0 6px -4px rgba(15, 23, 42, 0.25);
+      }
+      .m-sticky-two thead th:first-child,
+      .m-sticky-two thead th:nth-child(2) { z-index: 4; }
+
+      /* Stacked cards: each row becomes a card, cells show their data-label. */
+      table.m-cards,
+      table.m-cards tbody,
+      table.m-cards tr,
+      table.m-cards td {
+        display: block;
+        width: 100%;
+      }
+      table.m-cards thead { display: none; }
+      table.m-cards tr {
+        margin: 0 0 0.6rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        overflow: hidden;
+      }
+      table.m-cards td {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.4rem 0.7rem;
+        border: 0;
+        border-bottom: 1px solid var(--border);
+        text-align: right !important;
+        white-space: normal;
+      }
+      table.m-cards td:last-child { border-bottom: none; }
+      table.m-cards td[data-label]::before {
+        content: attr(data-label);
+        flex-shrink: 0;
+        width: 6.5rem;
+        font-weight: 600;
+        font-size: 0.78rem;
+        color: var(--muted);
+        text-align: left;
+      }
+      table.m-cards td > select,
+      table.m-cards td > input,
+      table.m-cards td > .data-source-dropdown {
+        flex: 1 1 auto;
+        min-width: 0 !important;
+        max-width: none;
+        width: auto !important;
+      }
+      table.m-cards td.m-card-actions { justify-content: flex-end; }
+      table.m-cards td.m-card-empty { display: block; text-align: left !important; }
+      .m-cards-wrap {
+        overflow: visible !important;
+        max-height: none;
+        border: none;
+      }
+
+      /* Modals and popups fit inside the phone viewport. */
+      .cuts-modal,
+      .inflation-modal { padding: 0.75rem; }
+      .cuts-modal-body,
+      .inflation-modal-body {
+        width: 100% !important;
+        max-height: calc(100dvh - 1.5rem);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      .cuts-modal-actions,
+      .inflation-modal-actions {
+        position: sticky;
+        bottom: 0;
+        padding: 0.6rem 0 0.25rem;
+        background: #fff;
+      }
+      .cuts-modal-actions > button,
+      .inflation-modal-actions > button { flex: 1 1 0; }
+      .data-source-panel {
+        max-height: min(60vh, 24rem);
+        overscroll-behavior: contain;
+      }
+      .data-source-option { min-height: 44px; }
+      .heading-cell-menu-item { min-height: 44px; }
+    }
+    @media screen and (max-width: 768px) and (hover: none) {
+      /* The global button:hover colour sticks after a tap on touch screens. */
+      main .data-source-trigger:hover { background: var(--card) !important; }
+      main .cuts-link:hover { background: transparent !important; }
+    }
