@@ -142,7 +142,7 @@
     .crop-table th.sticky-col { z-index: 3; background: #f8fafc; }
     .crop-table tfoot .sticky-col { background: #f1f5f9; z-index: 1; }
     .crop-table input[type="text"],
-    .crop-table input[type="number"] {
+    .crop-table input[inputmode] {
       width: 5.6rem;
       margin: 0;
       padding: 0.12rem 0.25rem;
@@ -301,6 +301,29 @@
       justify-content: space-between;
       gap: 0.75rem;
     }
+{% include "benchmarking/_mobile_styles.html" %}
+    @media screen and (max-width: 768px) {
+      .cropping-page { min-height: 0; }
+      .cropping-note { font-size: 0.8rem; }
+      .cropping-toolbar { font-size: 0.9rem; }
+      .cropping-toolbar #fiscal-year-select { width: 6.5rem; }
+      .cropping-toolbar label:has(#crop-name) { flex: 1 1 100%; }
+      .cropping-toolbar #crop-name { flex: 1 1 auto; width: auto; min-width: 0; }
+      .crop-table .sticky-col {
+        min-width: 0;
+        box-shadow: inset -1px 0 0 var(--border), 4px 0 6px -4px rgba(15, 23, 42, 0.25);
+      }
+      .crop-table input[type="text"],
+      .crop-table input[inputmode] { width: 5.25rem; }
+      .crop-table input.crop-name { width: 8.5rem; }
+      .crop-table th { white-space: normal; }
+      .cuts-link { min-width: 44px; }
+      .crop-table tfoot td { height: 44px; }
+      .cuts-count-row input { width: 5rem; }
+      .cuts-row,
+      .month-alloc-row { grid-template-columns: 3.75rem 5.5rem auto 1fr; }
+      .month-alloc-rows { max-height: none; overflow: visible; }
+    }
 {% endblock %}
 
 {% block content %}
@@ -357,7 +380,7 @@
       <h3 id="cuts-modal-title">Cuts</h3>
       <p class="muted cuts-modal-note" id="cuts-modal-note"></p>
       <label class="cuts-count-row">Cuts
-        <input type="number" id="cuts-count" min="1" max="8" step="1">
+        <input inputmode="numeric" pattern="[0-9]*" id="cuts-count" min="1" max="8" step="1">
       </label>
       <div class="cuts-rows" id="cuts-rows"></div>
       <p class="cuts-average" id="cuts-average"></p>
@@ -755,15 +778,15 @@
         return `<tr data-crop-id="${row.crop_type_id}" data-cuts="${esc(JSON.stringify(row.cut_percentages || [100]))}">
           <td class="sticky-col"><input class="crop-name" type="text" maxlength="128" value="${esc(row.name)}" data-original="${esc(row.name)}"${disabled}></td>
           <td style="text-align:center"><input type="checkbox" data-field="is_perennial"${row.is_perennial ? ' checked' : ''}${disabled}></td>
-          <td class="num"><input type="number" min="0" step="any" data-field="acres" value="${inputValue(row.acres)}"${disabled}></td>
+          <td class="num"><input inputmode="decimal" min="0" step="any" data-field="acres" value="${inputValue(row.acres)}"${disabled}></td>
           <td class="num"><button type="button" class="cuts-link" data-action="cuts">${qty(row.average_cuts, 2)}</button></td>
-          <td class="num"><input type="number" min="0" step="any" data-field="expected_dm_tonnes" value="${inputValue(row.expected_dm_tonnes)}"${disabled}></td>
+          <td class="num"><input inputmode="decimal" min="0" step="any" data-field="expected_dm_tonnes" value="${inputValue(row.expected_dm_tonnes)}"${disabled}></td>
           <td class="num calc" data-calc="dm_total">${qty(row.dm_total, 3)}</td>
-          <td class="num"><input type="number" min="0" step="any" data-field="chemical_cost_per_acre" value="${inputValue(row.chemical_cost_per_acre)}"${disabled}></td>
-          <td class="num"><input type="number" min="0" step="any" data-field="fertiliser_cost_per_acre" value="${inputValue(row.fertiliser_cost_per_acre)}"${disabled}></td>
-          <td class="num"><input type="number" min="0" step="any" data-field="seed_cost_per_acre" value="${inputValue(row.seed_cost_per_acre)}"${disabled}></td>
-          <td class="num"><input type="number" min="0" step="any" data-field="sundries_cost_per_acre" value="${inputValue(row.sundries_cost_per_acre)}" title="£ per acre"${disabled}></td>
-          <td class="num"><input type="number" min="0" step="any" data-field="harvest_cost_per_acre" value="${inputValue(row.harvest_cost_per_acre)}" title="£ per acre harvested"${disabled}></td>
+          <td class="num"><input inputmode="decimal" min="0" step="any" data-field="chemical_cost_per_acre" value="${inputValue(row.chemical_cost_per_acre)}"${disabled}></td>
+          <td class="num"><input inputmode="decimal" min="0" step="any" data-field="fertiliser_cost_per_acre" value="${inputValue(row.fertiliser_cost_per_acre)}"${disabled}></td>
+          <td class="num"><input inputmode="decimal" min="0" step="any" data-field="seed_cost_per_acre" value="${inputValue(row.seed_cost_per_acre)}"${disabled}></td>
+          <td class="num"><input inputmode="decimal" min="0" step="any" data-field="sundries_cost_per_acre" value="${inputValue(row.sundries_cost_per_acre)}" title="£ per acre"${disabled}></td>
+          <td class="num"><input inputmode="decimal" min="0" step="any" data-field="harvest_cost_per_acre" value="${inputValue(row.harvest_cost_per_acre)}" title="£ per acre harvested"${disabled}></td>
           <td class="num calc" data-calc="chemical_total">${money(row.chemical_total)}</td>
           <td class="num calc" data-calc="fertiliser_total">${money(row.fertiliser_total)}</td>
           <td class="num calc" data-calc="seed_total">${money(row.seed_total)}</td>
@@ -1195,7 +1218,7 @@
       cutsRowsEl.innerHTML = percentages.map((percent, index) => {
         return `<label class="cuts-row">
           <span>${ordinal(index + 1)} cut</span>
-          <input type="number" min="0" max="100" step="any" data-cut-percent value="${inputValue(percent)}"${disabled}>
+          <input inputmode="decimal" min="0" max="100" step="any" data-cut-percent value="${inputValue(percent)}"${disabled}>
           <span>%</span>
           <span class="cuts-acres">${cutAcresText(Number(percent) || 0)}</span>
         </label>`;
@@ -1350,7 +1373,7 @@
       monthAllocRowsEl.innerHTML = (months || []).map((month) => {
         return `<label class="month-alloc-row">
           <span>${esc(month.label)}</span>
-          <input type="number" min="0" max="100" step="any" data-month-percent value="${inputValue(month.percent)}"${disabled}>
+          <input inputmode="decimal" min="0" max="100" step="any" data-month-percent value="${inputValue(month.percent)}"${disabled}>
           <span>%</span>
           <span class="month-alloc-amount"></span>
         </label>`;

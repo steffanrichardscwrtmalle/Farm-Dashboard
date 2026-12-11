@@ -84,6 +84,17 @@
     @media (max-width: 720px) {
       .explain-contents ol { columns: 1; }
     }
+{% include "benchmarking/_mobile_styles.html" %}
+    @media screen and (max-width: 768px) {
+      .explain-table {
+        display: block;
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        font-size: 0.8rem;
+      }
+      .formula { overflow-wrap: anywhere; font-size: 0.82rem; }
+    }
 {% endblock %}
 
 {% block content %}

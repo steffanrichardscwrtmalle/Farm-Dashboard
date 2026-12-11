@@ -202,6 +202,7 @@
       color: var(--muted);
       font-size: 0.85rem;
     }
+{% include "benchmarking/_mobile_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -334,7 +335,7 @@
     function cellInput(month, ingredientId, value, rowIdx) {
       const val = value == null ? '' : value;
       const disabled = CAN_EDIT ? '' : ' disabled';
-      return `<input type="number" step="any" min="0"
+      return `<input inputmode="decimal" step="any" min="0"
         data-month="${month}" data-ingredient-id="${ingredientId}" data-row-idx="${rowIdx}"
         value="${val}"${disabled}>`;
     }

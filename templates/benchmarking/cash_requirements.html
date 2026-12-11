@@ -299,6 +299,12 @@
       align-self: end;
       margin: 0;
     }
+{% include "benchmarking/_mobile_styles.html" %}
+    @media screen and (max-width: 768px) {
+      .cash-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cash-summary > .cash-card:first-child { grid-column: 1 / -1; }
+      .cash-card .value { font-size: 1.05rem; overflow-wrap: anywhere; }
+    }
 {% endblock %}
 
 {% block content %}
@@ -365,7 +371,7 @@
         <h2 id="list-heading">Payments this month</h2>
         <p class="hint" id="list-hint">Loading…</p>
         <div class="table-wrap" data-page-scroll>
-          <table class="cash-table" id="cash-table">
+          <table class="cash-table m-sticky-first" id="cash-table">
             <thead>
               <tr>
                 <th>Date</th>
