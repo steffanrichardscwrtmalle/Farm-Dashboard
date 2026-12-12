@@ -32,18 +32,18 @@
       margin-bottom: 0.35rem;
     }
     .slicer-group {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
       gap: 0.5rem;
     }
+    .stock-group-slicer { grid-template-columns: 1fr 1fr 1fr; }
     .slicer-btn {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 0.3rem;
-      flex: 1 1 calc(50% - 0.25rem);
-      min-width: 4.5rem;
+      min-width: 0;
       min-height: 3.25rem;
       padding: 0.5rem 0.4rem;
       border: 2px solid var(--border);
@@ -56,7 +56,6 @@
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
     }
-    .stock-group-slicer .slicer-btn { flex: 1 1 calc(33.333% - 0.35rem); }
     .slicer-btn.selected { background: #dceaf7; border-color: #5a9fd4; color: #1e3a5f; }
     .slicer-btn[data-value="GAD"].selected { background: #ffecd9; border-color: #ffb366; color: #b45309; }
     .slicer-btn[data-value="youngstock"].selected { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
@@ -205,13 +204,15 @@
       main > * { max-width: 100%; }
       .page-layout { gap: 1rem; }
       .filter-panel { padding: 0.85rem; }
+      .slicer-group {
+        display: flex;
+        flex-wrap: wrap;
+      }
       .slicer-btn {
+        flex: 1 1 calc(50% - 0.25rem);
         min-height: 44px;
         font-size: 0.875rem;
         padding: 0.55rem 0.5rem;
-      }
-      .stock-group-slicer .slicer-btn {
-        flex: 1 1 calc(50% - 0.25rem);
       }
       .filter-select {
         min-height: 44px;
