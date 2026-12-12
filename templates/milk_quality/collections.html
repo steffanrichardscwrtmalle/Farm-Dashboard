@@ -78,30 +78,34 @@
       margin-top: 0.3rem;
     }
     .bacto-modal-meta { color: var(--muted); font-size: 0.8125rem; margin: 0 0 0.75rem; }
-    #bacto-driver-table, #ab-fail-table { width: 100%; border-collapse: collapse; }
+    #bacto-driver-table, #ab-fail-table, #volume-month-table { width: 100%; border-collapse: collapse; }
     #bacto-driver-table th, #bacto-driver-table td,
-    #ab-fail-table th, #ab-fail-table td {
+    #ab-fail-table th, #ab-fail-table td,
+    #volume-month-table th, #volume-month-table td {
       padding: 0.45rem 0.6rem;
       text-align: left;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
     #bacto-driver-table td.num, #bacto-driver-table th.num,
-    #ab-fail-table td.num, #ab-fail-table th.num {
+    #ab-fail-table td.num, #ab-fail-table th.num,
+    #volume-month-table td.num, #volume-month-table th.num {
       text-align: right;
       font-variant-numeric: tabular-nums;
     }
-    #bacto-driver-table thead th, #ab-fail-table thead th {
+    #bacto-driver-table thead th, #ab-fail-table thead th, #volume-month-table thead th {
       background: #1e3a5f;
       color: #fff;
       font-weight: 600;
       position: sticky;
       top: 0;
     }
-    #bacto-driver-table tfoot td { font-weight: 700; background: #f3f4f6; }
+    #bacto-driver-table tfoot td, #volume-month-table tfoot td { font-weight: 700; background: #f3f4f6; }
     #bacto-driver-table td.warn { color: #b45309; font-weight: 600; }
     #bacto-driver-table td.bad { color: #b91c1c; font-weight: 600; }
     #ab-fail-table tbody tr.nml-only td { color: var(--muted); }
+    .volume-modal-body { max-width: 920px; }
+    .volume-month-wrap { overflow: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
     .chart-toolbar { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
     .chart-toolbar .section-label { margin: 0; }
     .smoothing-slicer, .outlier-slicer { display: inline-flex; grid-template-columns: none; gap: 0; }
@@ -559,6 +563,37 @@
         </div>
       </div>
 
+      <div id="volume-modal" class="chart-modal" hidden>
+        <div class="chart-modal-backdrop" data-close-volume="1"></div>
+        <div class="chart-modal-body bacto-modal-body volume-modal-body" role="dialog" aria-modal="true" aria-labelledby="volume-modal-title">
+          <div class="chart-modal-head">
+            <h3 id="volume-modal-title">Monthly milk volume</h3>
+            <div class="chart-modal-actions">
+              <button type="button" class="secondary small" data-close-volume="1">Close</button>
+            </div>
+          </div>
+          <p class="bacto-modal-meta" id="volume-modal-meta"></p>
+          <div class="volume-month-wrap">
+            <table id="volume-month-table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th class="num">Volume (L)</th>
+                  <th class="num">Loads</th>
+                  <th class="num">Days</th>
+                  <th class="num">Avg / day (L)</th>
+                  <th class="num">Fat %</th>
+                  <th class="num">Protein %</th>
+                  <th class="num">SCC</th>
+                </tr>
+              </thead>
+              <tbody id="volume-month-body"></tbody>
+              <tfoot id="volume-month-foot"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="action-bar">
         <button type="button" class="secondary small" id="download-csv-btn">Export CSV</button>
         <button type="button" class="secondary small" id="download-xlsx-btn">Export XLSX</button>
@@ -845,7 +880,12 @@
 
     function renderSummary(summary) {
       const cards = [
-        { label: 'Total volume (L)', value: intFmt(summary.total_volume) || '0' },
+        {
+          label: 'Total volume (L)',
+          value: intFmt(summary.total_volume) || '0',
+          expand: 'volume',
+          hint: 'Click for monthly breakdown',
+        },
         { label: 'Avg daily volume (L)', value: intFmt(summary.avg_daily_volume) || '—' },
         { label: 'Avg milk / cow (L)', value: num(summary.avg_litres_per_cow, 1) || '—' },
         { label: 'Avg load (L)', value: intFmt(summary.avg_volume) || '—' },
@@ -885,6 +925,9 @@
       }
       if (!document.getElementById('ab-fail-modal').hidden) {
         renderAbFailTable();
+      }
+      if (!document.getElementById('volume-modal').hidden) {
+        renderVolumeMonthTable();
       }
     }
 
@@ -1069,6 +1112,7 @@
 
     function openBactoDriverModal() {
       closeAbFailModal();
+      closeVolumeModal();
       renderBactoDriverTable();
       document.getElementById('bactoscan-modal').hidden = false;
     }
@@ -1122,12 +1166,156 @@
 
     function openAbFailModal() {
       closeBactoDriverModal();
+      closeVolumeModal();
       renderAbFailTable();
       document.getElementById('ab-fail-modal').hidden = false;
     }
 
     function closeAbFailModal() {
       document.getElementById('ab-fail-modal').hidden = true;
+    }
+
+    function weightedAvg(parts) {
+      let weight = 0;
+      let total = 0;
+      for (const part of parts) {
+        if (part.value == null || !part.weight) continue;
+        const v = Number(part.value);
+        const w = Number(part.weight);
+        if (!Number.isFinite(v) || !Number.isFinite(w) || w <= 0) continue;
+        total += v * w;
+        weight += w;
+      }
+      return weight > 0 ? total / weight : null;
+    }
+
+    function computeMonthlyVolumeBreakdown() {
+      const byMonth = {};
+      for (const row of rows) {
+        const date = row.collection_date;
+        const vol = row.volume_litres;
+        if (!date || vol == null || vol === '' || Number(vol) === 0) continue;
+        const key = String(date).slice(0, 7);
+        if (!/^\d{4}-\d{2}$/.test(key)) continue;
+        let bucket = byMonth[key];
+        if (!bucket) {
+          bucket = {
+            monthKey: key,
+            volume: 0,
+            loads: 0,
+            days: new Set(),
+            fat: [],
+            protein: [],
+            scc: [],
+          };
+          byMonth[key] = bucket;
+        }
+        const litres = Number(vol);
+        if (!Number.isFinite(litres)) continue;
+        bucket.volume += litres;
+        bucket.loads += 1;
+        bucket.days.add(String(date).split('T')[0]);
+        if (row.butterfat_pct != null) bucket.fat.push({ value: row.butterfat_pct, weight: litres });
+        if (row.protein_pct != null) bucket.protein.push({ value: row.protein_pct, weight: litres });
+        if (row.scc != null) bucket.scc.push({ value: row.scc, weight: litres });
+      }
+      const monthRows = Object.keys(byMonth).sort().map((key) => {
+        const bucket = byMonth[key];
+        const days = bucket.days.size;
+        return {
+          monthKey: key,
+          monthLabel: monthLabel(key),
+          volume: Math.round(bucket.volume),
+          loads: bucket.loads,
+          days,
+          avgDaily: days ? Math.round(bucket.volume / days) : null,
+          fat: weightedAvg(bucket.fat),
+          protein: weightedAvg(bucket.protein),
+          scc: weightedAvg(bucket.scc),
+        };
+      });
+      const totals = monthRows.reduce((acc, row) => {
+        acc.volume += row.volume;
+        acc.loads += row.loads;
+        acc.days += row.days;
+        return acc;
+      }, { volume: 0, loads: 0, days: 0 });
+      const allFat = monthRows.flatMap((row) => {
+        const bucket = byMonth[row.monthKey];
+        return bucket ? bucket.fat : [];
+      });
+      const allProtein = monthRows.flatMap((row) => {
+        const bucket = byMonth[row.monthKey];
+        return bucket ? bucket.protein : [];
+      });
+      const allScc = monthRows.flatMap((row) => {
+        const bucket = byMonth[row.monthKey];
+        return bucket ? bucket.scc : [];
+      });
+      return {
+        rows: monthRows,
+        totals: {
+          volume: totals.volume,
+          loads: totals.loads,
+          days: totals.days,
+          avgDaily: totals.days ? Math.round(totals.volume / totals.days) : null,
+          fat: weightedAvg(allFat),
+          protein: weightedAvg(allProtein),
+          scc: weightedAvg(allScc),
+        },
+      };
+    }
+
+    function volumeMonthRowHtml(row, tag) {
+      return '<' + tag + '>' +
+        '<td>' + escapeHtml(row.monthLabel) + '</td>' +
+        '<td class="num">' + escapeHtml(intFmt(row.volume) || '0') + '</td>' +
+        '<td class="num">' + escapeHtml(String(row.loads)) + '</td>' +
+        '<td class="num">' + escapeHtml(String(row.days)) + '</td>' +
+        '<td class="num">' + escapeHtml(intFmt(row.avgDaily) || '—') + '</td>' +
+        '<td class="num">' + escapeHtml(num(row.fat, 2) || '—') + '</td>' +
+        '<td class="num">' + escapeHtml(num(row.protein, 2) || '—') + '</td>' +
+        '<td class="num">' + escapeHtml(row.scc != null ? String(Math.round(row.scc)) : '—') + '</td>' +
+        '</' + tag + '>';
+    }
+
+    function renderVolumeMonthTable() {
+      const data = computeMonthlyVolumeBreakdown();
+      const tbody = document.getElementById('volume-month-body');
+      const tfoot = document.getElementById('volume-month-foot');
+      const meta = document.getElementById('volume-modal-meta');
+      const farms = selectedFarms();
+      const farmLabel = farms.length === 1 ? farms[0] : (farms.length ? farms.join(' + ') : 'selected farms');
+      if (!data.rows.length) {
+        meta.textContent = 'No collection volume for the current farm and date filters.';
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No monthly volume for the current filters.</td></tr>';
+        tfoot.innerHTML = '';
+        return;
+      }
+      meta.textContent = data.rows.length + ' month' + (data.rows.length === 1 ? '' : 's') +
+        ' for ' + farmLabel + ' in the current date range. Fat, protein and SCC are litres-weighted.';
+      tbody.innerHTML = data.rows.map((row) => volumeMonthRowHtml(row, 'tr')).join('');
+      tfoot.innerHTML = volumeMonthRowHtml({
+        monthLabel: 'Total',
+        volume: data.totals.volume,
+        loads: data.totals.loads,
+        days: data.totals.days,
+        avgDaily: data.totals.avgDaily,
+        fat: data.totals.fat,
+        protein: data.totals.protein,
+        scc: data.totals.scc,
+      }, 'tr');
+    }
+
+    function openVolumeModal() {
+      closeBactoDriverModal();
+      closeAbFailModal();
+      renderVolumeMonthTable();
+      document.getElementById('volume-modal').hidden = false;
+    }
+
+    function closeVolumeModal() {
+      document.getElementById('volume-modal').hidden = true;
     }
 
     function allDates() {
@@ -1470,6 +1658,7 @@
       document.getElementById('summary-cards').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-expand]');
         if (!btn) return;
+        if (btn.dataset.expand === 'volume') openVolumeModal();
         if (btn.dataset.expand === 'bactoscan') openBactoDriverModal();
         if (btn.dataset.expand === 'antibiotic') openAbFailModal();
       });
@@ -1479,8 +1668,15 @@
       document.querySelectorAll('#ab-fail-modal [data-close-ab]').forEach(el => {
         el.addEventListener('click', closeAbFailModal);
       });
+      document.querySelectorAll('#volume-modal [data-close-volume]').forEach(el => {
+        el.addEventListener('click', closeVolumeModal);
+      });
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
+        if (!document.getElementById('volume-modal').hidden) {
+          closeVolumeModal();
+          return;
+        }
         if (!document.getElementById('ab-fail-modal').hidden) {
           closeAbFailModal();
           return;
