@@ -10,8 +10,9 @@
       gap: 1.5rem;
       align-items: start;
     }
+    .page-layout > * { min-width: 0; }
     @media (max-width: 900px) {
-      .page-layout { grid-template-columns: 1fr; }
+      .page-layout { grid-template-columns: minmax(0, 1fr); }
     }
     .sidebar-column { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
     .filter-panel {
@@ -30,14 +31,19 @@
       color: var(--muted);
       margin-bottom: 0.35rem;
     }
-    .slicer-group { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-    .slicer-group.three-col { grid-template-columns: 1fr 1fr 1fr; }
+    .slicer-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+    }
+    .stock-group-slicer { grid-template-columns: 1fr 1fr 1fr; }
     .slicer-btn {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 0.3rem;
+      min-width: 0;
       min-height: 3.25rem;
       padding: 0.5rem 0.4rem;
       border: 2px solid var(--border);
@@ -47,6 +53,8 @@
       font-size: 0.8125rem;
       font-weight: 600;
       cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
     }
     .slicer-btn.selected { background: #dceaf7; border-color: #5a9fd4; color: #1e3a5f; }
     .slicer-btn[data-value="GAD"].selected { background: #ffecd9; border-color: #ffb366; color: #b45309; }
@@ -71,6 +79,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       -webkit-overflow-scrolling: touch;
+      max-width: 100%;
     }
     #mortality-table { width: 100%; border-collapse: collapse; }
     #mortality-table th, #mortality-table td {
@@ -110,6 +119,48 @@
       font-weight: 600;
       border-top: 2px solid var(--border);
     }
+    .month-card {
+      margin: 0 0 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+      overflow: hidden;
+    }
+    .month-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      padding: 0.55rem 0.75rem;
+      background: #1e3a5f;
+      color: #fff;
+      font-weight: 700;
+    }
+    .month-card-head .month-card-total {
+      font-weight: 600;
+      font-size: 0.875rem;
+      white-space: nowrap;
+    }
+    .month-card-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      padding: 0.45rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .month-card-row:last-child { border-bottom: none; }
+    .month-card-row .label {
+      font-weight: 600;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .month-card-row .value {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .month-card.total-card .month-card-head { background: #374151; }
     .summary-panel {
       margin-top: 1rem;
       padding: 1rem 1.25rem;
@@ -146,6 +197,108 @@
     }
     .help-text { font-size: 0.8125rem; color: var(--muted); line-height: 1.45; margin: 0; }
     .help-text ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }
+    .reason-dropdown { position: relative; width: 100%; }
+    .reason-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.35rem;
+      margin: 0;
+      min-height: 2.5rem;
+      padding: 0.45rem 0.6rem;
+      font-size: 0.875rem;
+      text-align: left;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .reason-trigger-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .reason-chevron { flex-shrink: 0; font-size: 0.75rem; opacity: 0.7; }
+    .reason-panel {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 0.25rem);
+      z-index: 20;
+      max-height: 16rem;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+      padding: 0.35rem 0;
+    }
+    .reason-panel[hidden] { display: none !important; }
+    .reason-option {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      min-height: 2.5rem;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    .reason-option:hover { background: #f3f4f6; }
+    .reason-option input {
+      width: 1.15rem;
+      height: 1.15rem;
+      flex-shrink: 0;
+    }
+    .reason-option.is-default-off span { color: var(--muted); }
+
+    /* Phone: SenseHub / Budgets patterns — wrap filters, 44px taps, cards (no page sideways scroll). */
+    @media screen and (max-width: 768px) {
+      main { min-width: 0; overflow-x: hidden; }
+      main > * { max-width: 100%; }
+      .page-layout { gap: 1rem; }
+      .filter-panel { padding: 0.85rem; }
+      .slicer-group {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      .slicer-btn {
+        flex: 1 1 calc(50% - 0.25rem);
+        min-height: 44px;
+        font-size: 0.875rem;
+        padding: 0.55rem 0.5rem;
+      }
+      .filter-select,
+      .reason-trigger {
+        min-height: 44px;
+        font-size: 16px;
+      }
+      .reason-option {
+        min-height: 44px;
+        font-size: 16px;
+      }
+      .reason-option input {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+      .reason-panel {
+        max-height: min(45vh, 16rem);
+        z-index: 40;
+      }
+      .reason-trigger:hover { background: var(--card); }
+      .date-inputs input[type="range"] { min-height: 32px; }
+      .date-inputs label { min-height: 44px; }
+      .summary-panel { max-width: none; }
+      .table-wrap {
+        display: none !important;
+        overflow: visible !important;
+      }
+    }
 {% endblock %}
 
 {% block content %}
@@ -172,6 +325,16 @@
           </div>
         </div>
         <div class="filter-section">
+          <span class="section-label">Reason</span>
+          <div class="reason-dropdown" id="reason-dropdown">
+            <button type="button" class="reason-trigger" id="reason-trigger" aria-expanded="false" aria-controls="reason-panel">
+              <span class="reason-trigger-label" id="reason-trigger-label">Loading reasons…</span>
+              <span class="reason-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="reason-panel" id="reason-panel" hidden role="group" aria-label="Mortality reasons"></div>
+          </div>
+        </div>
+        <div class="filter-section">
           <span class="section-label">Fiscal year</span>
           <select id="fiscal-year-select" class="filter-select">
             <option value="">All</option>
@@ -190,8 +353,8 @@
       <aside class="filter-panel">
         <h2>About</h2>
         <p class="help-text" id="methodology-note">
-          Cost is each animal’s inventory valuation on the day it died
-          (true DIED events; TB/OFS counted as sales elsewhere).
+          Cost is each animal’s inventory valuation on the day it died.
+          Reason filter defaults exclude OFS, TB, Other, and BVD (tick to include).
         </p>
         <ul class="help-text" id="methodology-list"></ul>
       </aside>
@@ -207,6 +370,7 @@
           <tfoot id="table-foot"></tfoot>
         </table>
       </div>
+      <div id="mobile-cards" style="display:none;" aria-live="polite"></div>
       <div class="summary-panel" id="summary-panel" style="display:none;">
         <h3>Total mortality cost</h3>
         <p class="summary-value" id="total-cost-value">—</p>
@@ -224,6 +388,8 @@
     let monthList = [];
     let loadTimer = null;
     let initialBoundsSynced = false;
+    let reasonsInitialized = false;
+    let selectedReasonValues = [];
     let cachedRows = [];
     let cachedCategories = [];
     let cachedTotals = null;
@@ -314,10 +480,91 @@
       updateDateLabels();
     }
 
+    function selectedReasons() {
+      if (!reasonsInitialized) return null;
+      return [...selectedReasonValues];
+    }
+
+    function updateReasonTriggerLabel() {
+      const label = document.getElementById("reason-trigger-label");
+      const checked = [...document.querySelectorAll("#reason-panel input[type=checkbox]:checked")];
+      const total = document.querySelectorAll("#reason-panel input[type=checkbox]").length;
+      if (!total) {
+        label.textContent = "No reasons in range";
+        return;
+      }
+      if (!checked.length) {
+        label.textContent = "Select reasons…";
+        return;
+      }
+      if (checked.length === total) {
+        label.textContent = `All reasons (${total})`;
+        return;
+      }
+      if (checked.length <= 2) {
+        label.textContent = checked.map(cb => cb.dataset.label || cb.value).join(", ");
+        return;
+      }
+      label.textContent = `${checked.length} of ${total} reasons`;
+    }
+
+    function closeReasonPanel() {
+      const panel = document.getElementById("reason-panel");
+      const trigger = document.getElementById("reason-trigger");
+      panel.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    }
+
+    function renderReasonOptions(options) {
+      const panel = document.getElementById("reason-panel");
+      if (!options || !options.length) {
+        panel.innerHTML = `<div class="reason-option"><span>No DIED remarks in range</span></div>`;
+        selectedReasonValues = [];
+        reasonsInitialized = true;
+        updateReasonTriggerLabel();
+        return;
+      }
+      const selectedSet = new Set(
+        reasonsInitialized
+          ? selectedReasonValues
+          : options.filter(opt => opt.selected).map(opt => opt.value)
+      );
+      panel.innerHTML = options.map(opt => {
+        const checked = selectedSet.has(opt.value) ? " checked" : "";
+        const offClass = opt.default_selected ? "" : " is-default-off";
+        const safeValue = String(opt.value).replace(/"/g, "&quot;");
+        const safeLabel = String(opt.label).replace(/</g, "&lt;");
+        return `<label class="reason-option${offClass}">
+          <input type="checkbox" value="${safeValue}" data-label="${safeLabel}"${checked}>
+          <span>${safeLabel}</span>
+        </label>`;
+      }).join("");
+      selectedReasonValues = [...selectedSet].filter(value =>
+        options.some(opt => opt.value === value)
+      );
+      // Keep at least the server defaults if our prior selection no longer matches anything.
+      if (!selectedReasonValues.length) {
+        selectedReasonValues = options.filter(opt => opt.selected).map(opt => opt.value);
+        panel.querySelectorAll("input[type=checkbox]").forEach(cb => {
+          cb.checked = selectedReasonValues.includes(cb.value);
+        });
+      }
+      reasonsInitialized = true;
+      updateReasonTriggerLabel();
+    }
+
+    function syncSelectedReasonsFromPanel() {
+      selectedReasonValues = [...document.querySelectorAll("#reason-panel input[type=checkbox]:checked")]
+        .map(cb => cb.value);
+      updateReasonTriggerLabel();
+    }
+
     function buildParams() {
       const params = new URLSearchParams();
       selectedFarms().forEach(farm => params.append("farm", farm));
       selectedCategories().forEach(group => params.append("stock_group", group));
+      const reasons = selectedReasons();
+      if (reasons) reasons.forEach(reason => params.append("reason", reason));
       const fiscalYear = document.getElementById("fiscal-year-select").value;
       if (fiscalYear) params.set("fiscal_year", fiscalYear);
       if (monthList.length) {
@@ -436,6 +683,14 @@
       foot.innerHTML = `<tr><td>Total</td>${cells}</tr>`;
     }
 
+    function isMobileLayout() {
+      return window.matchMedia("(max-width: 768px)").matches;
+    }
+
+    function formatDeathsCost(deaths, cost) {
+      return `${formatCount(deaths)} · ${formatMoney(cost)}`;
+    }
+
     function renderSummary(totals) {
       const panel = document.getElementById("summary-panel");
       if (!totals) {
@@ -448,10 +703,69 @@
         `${formatCount(totals.deaths)} death${totals.deaths === 1 ? "" : "s"} in selected range`;
     }
 
-    function renderTable(rows, categories, totals) {
-      cachedRows = rows;
-      cachedCategories = categories;
-      cachedTotals = totals;
+    function hideResults() {
+      document.getElementById("table-wrap").style.display = "none";
+      document.getElementById("mobile-cards").style.display = "none";
+      document.getElementById("mobile-cards").innerHTML = "";
+      document.getElementById("summary-panel").style.display = "none";
+    }
+
+    function monthCardHtml(title, categories, getBucket, deaths, cost, isTotal) {
+      const rows = categories.map(g => {
+        const bucket = getBucket(g) || { deaths: 0, cost: 0 };
+        return `
+          <div class="month-card-row">
+            <span class="label">${GROUP_LABELS[g] || g}</span>
+            <span class="value">${formatDeathsCost(bucket.deaths, bucket.cost)}</span>
+          </div>
+        `;
+      }).join("");
+      const totalRow = categories.length > 1
+        ? `<div class="month-card-row">
+             <span class="label">Total</span>
+             <span class="value">${formatDeathsCost(deaths, cost)}</span>
+           </div>`
+        : "";
+      return `
+        <article class="month-card${isTotal ? " total-card" : ""}">
+          <div class="month-card-head">
+            <span>${title}</span>
+            <span class="month-card-total">${formatDeathsCost(deaths, cost)}</span>
+          </div>
+          ${rows}
+          ${totalRow}
+        </article>
+      `;
+    }
+
+    function renderMobileCards(rows, categories, totals) {
+      const cards = document.getElementById("mobile-cards");
+      const monthCards = rows.map(row => monthCardHtml(
+        row.event_month,
+        categories,
+        g => row.categories?.[g],
+        row.deaths,
+        row.cost,
+        false,
+      )).join("");
+      const totalCard = totals
+        ? monthCardHtml(
+            "Total",
+            categories,
+            g => totals.by_category?.[g],
+            totals.deaths,
+            totals.cost,
+            true,
+          )
+        : "";
+      cards.innerHTML = monthCards + totalCard;
+      cards.style.display = "";
+      document.getElementById("table-wrap").style.display = "none";
+    }
+
+    function renderDesktopTable(rows, categories, totals) {
+      document.getElementById("mobile-cards").style.display = "none";
+      document.getElementById("mobile-cards").innerHTML = "";
       renderTableHead(categories);
       const multi = categories.length > 1;
       document.getElementById("table-body").innerHTML = rows.map(row => `
@@ -461,29 +775,38 @@
         </tr>
       `).join("");
       renderTableFoot(totals, categories);
+      document.getElementById("table-wrap").style.display = "";
+    }
+
+    function renderTable(rows, categories, totals) {
+      cachedRows = rows;
+      cachedCategories = categories;
+      cachedTotals = totals;
+      if (isMobileLayout()) {
+        renderMobileCards(rows, categories, totals);
+      } else {
+        renderDesktopTable(rows, categories, totals);
+      }
       renderSummary(totals);
     }
 
     async function loadReport() {
       const meta = document.getElementById("meta-line");
       const empty = document.getElementById("empty-state");
-      const wrap = document.getElementById("table-wrap");
       const farms = selectedFarms();
       const categories = selectedCategories();
       if (!farms.length) {
         meta.textContent = "";
         empty.style.display = "";
         empty.textContent = "Please select at least one farm.";
-        wrap.style.display = "none";
-        document.getElementById("summary-panel").style.display = "none";
+        hideResults();
         return;
       }
       if (!categories.length) {
         meta.textContent = "";
         empty.style.display = "";
         empty.textContent = "Please select at least one category.";
-        wrap.style.display = "none";
-        document.getElementById("summary-panel").style.display = "none";
+        hideResults();
         return;
       }
 
@@ -494,6 +817,7 @@
         if (!res.ok) throw new Error("load failed");
         const data = await res.json();
         renderFiscalYearOptions(data.fiscal_year_options || [], data.selected_fiscal_year);
+        renderReasonOptions(data.reason_options || []);
         renderMethodology(data.methodology);
         if (data.date_bounds && !initialBoundsSynced) {
           syncDateBounds(data.date_bounds);
@@ -511,21 +835,18 @@
         if (!rows.length || !hasDeaths) {
           empty.style.display = "";
           empty.textContent = "No mortality cost data for the selected filters.";
-          wrap.style.display = "none";
-          document.getElementById("summary-panel").style.display = "none";
+          hideResults();
           return;
         }
 
         empty.style.display = "none";
-        wrap.style.display = "";
         renderTable(rows, cats, data.totals);
       } catch (err) {
         meta.classList.remove("is-loading");
         meta.textContent = "";
         empty.style.display = "";
         empty.textContent = "Failed to load mortality cost.";
-        wrap.style.display = "none";
-        document.getElementById("summary-panel").style.display = "none";
+        hideResults();
       }
     }
 
@@ -536,6 +857,7 @@
 
     document.getElementById("fiscal-year-select").addEventListener("change", () => {
       initialBoundsSynced = false;
+      reasonsInitialized = false;
       scheduleLoad();
     });
     document.getElementById("min-date-range").addEventListener("input", () => {
@@ -557,8 +879,34 @@
       scheduleLoad();
     });
 
+    document.getElementById("reason-trigger").addEventListener("click", () => {
+      const panel = document.getElementById("reason-panel");
+      const trigger = document.getElementById("reason-trigger");
+      const open = panel.hidden;
+      panel.hidden = !open;
+      trigger.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.getElementById("reason-panel").addEventListener("change", event => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement) || input.type !== "checkbox") return;
+      const checked = [...document.querySelectorAll("#reason-panel input[type=checkbox]:checked")];
+      if (!input.checked && checked.length === 0) {
+        input.checked = true;
+        return;
+      }
+      syncSelectedReasonsFromPanel();
+      scheduleLoad();
+    });
+    document.addEventListener("click", event => {
+      const dropdown = document.getElementById("reason-dropdown");
+      if (!dropdown.contains(event.target)) closeReasonPanel();
+    });
+
     bindMultiSlicers(".farm-slicer-btn");
     bindMultiSlicers(".stock-group-slicer-btn");
+    window.matchMedia("(max-width: 768px)").addEventListener("change", () => {
+      if (cachedRows.length) renderTable(cachedRows, cachedCategories, cachedTotals);
+    });
     loadReport();
   </script>
 {% endblock %}
