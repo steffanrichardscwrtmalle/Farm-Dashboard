@@ -10,8 +10,9 @@
       gap: 1.5rem;
       align-items: start;
     }
+    .page-layout > * { min-width: 0; }
     @media (max-width: 900px) {
-      .page-layout { grid-template-columns: 1fr; }
+      .page-layout { grid-template-columns: minmax(0, 1fr); }
     }
     .sidebar-column { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
     .filter-panel {
@@ -30,14 +31,19 @@
       color: var(--muted);
       margin-bottom: 0.35rem;
     }
-    .slicer-group { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-    .slicer-group.three-col { grid-template-columns: 1fr 1fr 1fr; }
+    .slicer-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
     .slicer-btn {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 0.3rem;
+      flex: 1 1 calc(50% - 0.25rem);
+      min-width: 4.5rem;
       min-height: 3.25rem;
       padding: 0.5rem 0.4rem;
       border: 2px solid var(--border);
@@ -47,7 +53,10 @@
       font-size: 0.8125rem;
       font-weight: 600;
       cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
     }
+    .stock-group-slicer .slicer-btn { flex: 1 1 calc(33.333% - 0.35rem); }
     .slicer-btn.selected { background: #dceaf7; border-color: #5a9fd4; color: #1e3a5f; }
     .slicer-btn[data-value="GAD"].selected { background: #ffecd9; border-color: #ffb366; color: #b45309; }
     .slicer-btn[data-value="youngstock"].selected { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
@@ -71,6 +80,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       -webkit-overflow-scrolling: touch;
+      max-width: 100%;
     }
     #mortality-table { width: 100%; border-collapse: collapse; }
     #mortality-table th, #mortality-table td {
@@ -110,6 +120,48 @@
       font-weight: 600;
       border-top: 2px solid var(--border);
     }
+    .month-card {
+      margin: 0 0 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+      overflow: hidden;
+    }
+    .month-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      padding: 0.55rem 0.75rem;
+      background: #1e3a5f;
+      color: #fff;
+      font-weight: 700;
+    }
+    .month-card-head .month-card-total {
+      font-weight: 600;
+      font-size: 0.875rem;
+      white-space: nowrap;
+    }
+    .month-card-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      padding: 0.45rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .month-card-row:last-child { border-bottom: none; }
+    .month-card-row .label {
+      font-weight: 600;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .month-card-row .value {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .month-card.total-card .month-card-head { background: #374151; }
     .summary-panel {
       margin-top: 1rem;
       padding: 1rem 1.25rem;
@@ -146,6 +198,33 @@
     }
     .help-text { font-size: 0.8125rem; color: var(--muted); line-height: 1.45; margin: 0; }
     .help-text ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }
+
+    /* Phone: SenseHub / Budgets patterns — wrap filters, 44px taps, cards (no page sideways scroll). */
+    @media screen and (max-width: 768px) {
+      main { min-width: 0; overflow-x: hidden; }
+      main > * { max-width: 100%; }
+      .page-layout { gap: 1rem; }
+      .filter-panel { padding: 0.85rem; }
+      .slicer-btn {
+        min-height: 44px;
+        font-size: 0.875rem;
+        padding: 0.55rem 0.5rem;
+      }
+      .stock-group-slicer .slicer-btn {
+        flex: 1 1 calc(50% - 0.25rem);
+      }
+      .filter-select {
+        min-height: 44px;
+        font-size: 16px;
+      }
+      .date-inputs input[type="range"] { min-height: 32px; }
+      .date-inputs label { min-height: 44px; }
+      .summary-panel { max-width: none; }
+      .table-wrap {
+        display: none !important;
+        overflow: visible !important;
+      }
+    }
 {% endblock %}
 
 {% block content %}
@@ -207,6 +286,7 @@
           <tfoot id="table-foot"></tfoot>
         </table>
       </div>
+      <div id="mobile-cards" style="display:none;" aria-live="polite"></div>
       <div class="summary-panel" id="summary-panel" style="display:none;">
         <h3>Total mortality cost</h3>
         <p class="summary-value" id="total-cost-value">—</p>
@@ -436,6 +516,14 @@
       foot.innerHTML = `<tr><td>Total</td>${cells}</tr>`;
     }
 
+    function isMobileLayout() {
+      return window.matchMedia("(max-width: 768px)").matches;
+    }
+
+    function formatDeathsCost(deaths, cost) {
+      return `${formatCount(deaths)} · ${formatMoney(cost)}`;
+    }
+
     function renderSummary(totals) {
       const panel = document.getElementById("summary-panel");
       if (!totals) {
@@ -448,10 +536,69 @@
         `${formatCount(totals.deaths)} death${totals.deaths === 1 ? "" : "s"} in selected range`;
     }
 
-    function renderTable(rows, categories, totals) {
-      cachedRows = rows;
-      cachedCategories = categories;
-      cachedTotals = totals;
+    function hideResults() {
+      document.getElementById("table-wrap").style.display = "none";
+      document.getElementById("mobile-cards").style.display = "none";
+      document.getElementById("mobile-cards").innerHTML = "";
+      document.getElementById("summary-panel").style.display = "none";
+    }
+
+    function monthCardHtml(title, categories, getBucket, deaths, cost, isTotal) {
+      const rows = categories.map(g => {
+        const bucket = getBucket(g) || { deaths: 0, cost: 0 };
+        return `
+          <div class="month-card-row">
+            <span class="label">${GROUP_LABELS[g] || g}</span>
+            <span class="value">${formatDeathsCost(bucket.deaths, bucket.cost)}</span>
+          </div>
+        `;
+      }).join("");
+      const totalRow = categories.length > 1
+        ? `<div class="month-card-row">
+             <span class="label">Total</span>
+             <span class="value">${formatDeathsCost(deaths, cost)}</span>
+           </div>`
+        : "";
+      return `
+        <article class="month-card${isTotal ? " total-card" : ""}">
+          <div class="month-card-head">
+            <span>${title}</span>
+            <span class="month-card-total">${formatDeathsCost(deaths, cost)}</span>
+          </div>
+          ${rows}
+          ${totalRow}
+        </article>
+      `;
+    }
+
+    function renderMobileCards(rows, categories, totals) {
+      const cards = document.getElementById("mobile-cards");
+      const monthCards = rows.map(row => monthCardHtml(
+        row.event_month,
+        categories,
+        g => row.categories?.[g],
+        row.deaths,
+        row.cost,
+        false,
+      )).join("");
+      const totalCard = totals
+        ? monthCardHtml(
+            "Total",
+            categories,
+            g => totals.by_category?.[g],
+            totals.deaths,
+            totals.cost,
+            true,
+          )
+        : "";
+      cards.innerHTML = monthCards + totalCard;
+      cards.style.display = "";
+      document.getElementById("table-wrap").style.display = "none";
+    }
+
+    function renderDesktopTable(rows, categories, totals) {
+      document.getElementById("mobile-cards").style.display = "none";
+      document.getElementById("mobile-cards").innerHTML = "";
       renderTableHead(categories);
       const multi = categories.length > 1;
       document.getElementById("table-body").innerHTML = rows.map(row => `
@@ -461,29 +608,38 @@
         </tr>
       `).join("");
       renderTableFoot(totals, categories);
+      document.getElementById("table-wrap").style.display = "";
+    }
+
+    function renderTable(rows, categories, totals) {
+      cachedRows = rows;
+      cachedCategories = categories;
+      cachedTotals = totals;
+      if (isMobileLayout()) {
+        renderMobileCards(rows, categories, totals);
+      } else {
+        renderDesktopTable(rows, categories, totals);
+      }
       renderSummary(totals);
     }
 
     async function loadReport() {
       const meta = document.getElementById("meta-line");
       const empty = document.getElementById("empty-state");
-      const wrap = document.getElementById("table-wrap");
       const farms = selectedFarms();
       const categories = selectedCategories();
       if (!farms.length) {
         meta.textContent = "";
         empty.style.display = "";
         empty.textContent = "Please select at least one farm.";
-        wrap.style.display = "none";
-        document.getElementById("summary-panel").style.display = "none";
+        hideResults();
         return;
       }
       if (!categories.length) {
         meta.textContent = "";
         empty.style.display = "";
         empty.textContent = "Please select at least one category.";
-        wrap.style.display = "none";
-        document.getElementById("summary-panel").style.display = "none";
+        hideResults();
         return;
       }
 
@@ -511,21 +667,18 @@
         if (!rows.length || !hasDeaths) {
           empty.style.display = "";
           empty.textContent = "No mortality cost data for the selected filters.";
-          wrap.style.display = "none";
-          document.getElementById("summary-panel").style.display = "none";
+          hideResults();
           return;
         }
 
         empty.style.display = "none";
-        wrap.style.display = "";
         renderTable(rows, cats, data.totals);
       } catch (err) {
         meta.classList.remove("is-loading");
         meta.textContent = "";
         empty.style.display = "";
         empty.textContent = "Failed to load mortality cost.";
-        wrap.style.display = "none";
-        document.getElementById("summary-panel").style.display = "none";
+        hideResults();
       }
     }
 
@@ -559,6 +712,9 @@
 
     bindMultiSlicers(".farm-slicer-btn");
     bindMultiSlicers(".stock-group-slicer-btn");
+    window.matchMedia("(max-width: 768px)").addEventListener("change", () => {
+      if (cachedRows.length) renderTable(cachedRows, cachedCategories, cachedTotals);
+    });
     loadReport();
   </script>
 {% endblock %}
