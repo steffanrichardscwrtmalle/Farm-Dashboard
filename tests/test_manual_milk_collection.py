@@ -1019,3 +1019,86 @@ def test_antibiotic_fail_rows_expose_date_volume_sample() -> None:
         for r in list(gad_only["rows"]) + list(gad_only["unmatched_nml"])
         if r.get("antibiotic_pass") is False
     ]
+
+
+def test_total_volume_widget_opens_monthly_breakdown() -> None:
+    """Total volume summary card drills into monthly volume for current filters."""
+    from pathlib import Path
+
+    from app.services.haulier_collections import list_collections
+
+    template = Path("templates/milk_quality/collections.html").read_text()
+    assert "expand: 'volume'" in template
+    assert 'id="volume-modal"' in template
+    assert 'id="volume-month-table"' in template
+    assert "computeMonthlyVolumeBreakdown" in template
+    assert "Click for monthly breakdown" in template
+
+    db = _session()
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=dt.date(2026, 10, 5),
+            sample_id="101",
+            volume_litres=10000,
+            arrival_time=dt.time(6, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=dt.date(2026, 10, 20),
+            sample_id="102",
+            volume_litres=12000,
+            arrival_time=dt.time(6, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=dt.date(2026, 11, 3),
+            sample_id="103",
+            volume_litres=15000,
+            arrival_time=dt.time(6, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        MilkCollection(
+            farm="GAD",
+            collection_date=dt.date(2026, 11, 4),
+            sample_id="201",
+            volume_litres=8000,
+            arrival_time=dt.time(7, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.commit()
+
+    cm = list_collections(
+        db,
+        farms=["CM"],
+        date_from=dt.date(2026, 10, 1),
+        date_to=dt.date(2026, 11, 30),
+    )
+    assert cm["summary"]["total_volume"] == 37000
+    by_month: dict[str, float] = {}
+    for row in cm["rows"]:
+        date = row.get("collection_date")
+        vol = row.get("volume_litres")
+        if not date or vol is None:
+            continue
+        key = str(date)[:7]
+        by_month[key] = by_month.get(key, 0) + float(vol)
+    assert by_month == {"2026-10": 22000.0, "2026-11": 15000.0}
+    assert sum(by_month.values()) == cm["summary"]["total_volume"]
+
+    gad = list_collections(
+        db,
+        farms=["GAD"],
+        date_from=dt.date(2026, 10, 1),
+        date_to=dt.date(2026, 11, 30),
+    )
+    assert gad["summary"]["total_volume"] == 8000
