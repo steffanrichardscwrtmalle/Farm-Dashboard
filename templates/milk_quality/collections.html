@@ -144,12 +144,21 @@
     .import-scope { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.8rem; color: var(--muted); }
     .import-scope select { margin: 0; padding: 0.25rem 0.4rem; font-size: 0.8rem; }
     .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
-    #coll-table { width: 100%; border-collapse: collapse; }
-    #coll-table th, #coll-table td { padding: 0.4rem 0.55rem; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    #coll-table { width: 100%; border-collapse: collapse; table-layout: auto; }
+    #coll-table th, #coll-table td {
+      padding: 0.28rem 0.32rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      font-size: 0.8125rem;
+    }
     #coll-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
     #coll-table thead th {
       background: #1e3a5f; color: #fff; font-weight: 600;
       position: sticky; top: 0; z-index: 1; cursor: pointer; user-select: none;
+      font-size: 0.75rem;
+      letter-spacing: 0.01em;
+      padding: 0.32rem 0.28rem;
     }
     #coll-table tbody tr.fail td { background: #fff1f2; }
     #coll-table tbody tr.unmatched td { color: var(--muted); }
@@ -159,6 +168,8 @@
       font-weight: 600;
     }
     #coll-table tbody tr.fail.duplicate td { background: #fecaca; }
+    #coll-table th.col-status, #coll-table td.col-status { text-align: center; width: 2.2rem; }
+    #coll-table th.col-meta, #coll-table td.col-meta { width: 1.6rem; text-align: center; padding-left: 0.15rem; padding-right: 0.15rem; }
     .empty-state { padding: 1.5rem; color: var(--muted); }
     .help-text { font-size: 0.8125rem; color: var(--muted); line-height: 1.4; margin: 0; }
     .message { margin-bottom: 0.75rem; }
@@ -169,6 +180,37 @@
     .pill.fail { background: #fee2e2; color: #991b1b; }
     .pill.yes { background: #dcfce7; color: #166534; }
     .pill.no { background: #f3f4f6; color: #6b7280; }
+    .status-tick {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #166534;
+      font-weight: 700;
+      font-size: 1rem;
+      line-height: 1;
+    }
+    .status-tick.fail { color: #991b1b; }
+    .status-tick.muted { color: #9ca3af; font-weight: 600; font-size: 0.875rem; }
+    .load-meta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.35rem;
+      height: 1.35rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--muted);
+      font-size: 0.7rem;
+      font-weight: 700;
+      line-height: 1;
+      cursor: help;
+    }
+    .load-meta:focus-visible {
+      outline: 2px solid #5a9fd4;
+      outline-offset: 1px;
+    }
+    .load-meta[hidden] { display: none; }
     .add-modal-backdrop {
       display: none;
       position: fixed;
@@ -352,6 +394,8 @@
       .chart-modal-actions { width: 100%; }
       .chart-modal-actions button { flex: 1; min-height: 2.75rem; }
       .table-wrap { -webkit-overflow-scrolling: touch; max-width: 100%; }
+      #coll-table th, #coll-table td { font-size: 0.75rem; padding: 0.28rem 0.25rem; }
+      .load-meta { width: 1.75rem; height: 1.75rem; font-size: 0.75rem; }
     }
 {% endblock %}
 
@@ -591,27 +635,24 @@
               <th data-sort="farm">Farm</th>
               <th data-sort="collection_date">Date</th>
               <th data-sort="sample_id">Sample</th>
-              <th data-sort="driver">Driver</th>
-              <th data-sort="vehicle_reg">Vehicle</th>
-              <th data-sort="arrival_time">Arrival</th>
-              <th data-sort="depart_time">Depart</th>
               <th data-sort="volume_litres">Volume (L)</th>
               <th data-sort="temp_c">Temp °C</th>
-              <th data-sort="cows_in_milk">Cows in milk</th>
+              <th data-sort="cows_in_milk">In Milk</th>
               <th data-sort="butterfat_pct">Butterfat %</th>
               <th data-sort="protein_pct">Protein %</th>
               <th data-sort="scc">SCC</th>
-              <th data-sort="bactoscan">BactoScan</th>
+              <th data-sort="bactoscan">Bacto</th>
               <th data-sort="urea_pct">Urea %</th>
               <th data-sort="fpd">FPD</th>
-              <th data-sort="antibiotic_pass">A/B</th>
+              <th class="col-status" data-sort="antibiotic_pass" title="Antibiotic">A/B</th>
               <th data-sort="milk_buyer">Buyer</th>
-              <th data-sort="matched">NML</th>
+              <th class="col-status" data-sort="matched" title="NML linked">NML</th>
+              <th class="col-meta" aria-label="Arrival, depart and vehicle"></th>
               <th></th>
             </tr>
           </thead>
           <tbody id="table-body">
-            <tr><td colspan="20" class="empty-state">Loading…</td></tr>
+            <tr><td colspan="17" class="empty-state">Loading…</td></tr>
           </tbody>
         </table>
       </div>
@@ -628,7 +669,7 @@
               <th>Butterfat %</th>
               <th>Protein %</th>
               <th>SCC</th>
-              <th>BactoScan</th>
+              <th>Bacto</th>
               <th>FPD</th>
               <th>A/B</th>
               <th>Urea %</th>
@@ -1494,15 +1535,37 @@
     }
 
     function abCell(value) {
-      if (value === true) return '<span class="pill pass">Pass</span>';
-      if (value === false) return '<span class="pill fail">Fail</span>';
+      if (value === true) {
+        return '<span class="status-tick" title="Pass" aria-label="Pass">✓</span>';
+      }
+      if (value === false) {
+        return '<span class="pill fail" title="Fail" aria-label="Fail">Fail</span>';
+      }
       return '';
     }
 
     function matchedCell(value) {
       return value
-        ? '<span class="pill yes">Linked</span>'
-        : '<span class="pill no">—</span>';
+        ? '<span class="status-tick" title="Linked to NML" aria-label="Linked to NML">✓</span>'
+        : '<span class="status-tick muted" title="Not linked to NML" aria-label="Not linked to NML">—</span>';
+    }
+
+    function loadMetaTooltip(row) {
+      const parts = [];
+      if (row.arrival_time) parts.push('Arrival: ' + row.arrival_time);
+      if (row.depart_time) parts.push('Depart: ' + row.depart_time);
+      if (row.vehicle_reg) parts.push('Vehicle: ' + row.vehicle_reg);
+      return parts.join(' · ');
+    }
+
+    function loadMetaCell(row) {
+      const tip = loadMetaTooltip(row);
+      if (!tip) {
+        return '<td class="col-meta" data-label="Info"></td>';
+      }
+      return '<td class="col-meta" data-label="Arrival / Depart / Vehicle">' +
+        '<span class="load-meta" title="' + escapeHtml(tip) + '" aria-label="' +
+        escapeHtml(tip) + '" tabindex="0">i</span></td>';
     }
 
     function sortRows(data) {
@@ -1589,7 +1652,7 @@
     function renderTable() {
       const tbody = document.getElementById('table-body');
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="20" class="empty-state">No collections match the current filters.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="17" class="empty-state">No collections match the current filters.</td></tr>';
         return;
       }
       const duplicates = findDuplicateRows(rows);
@@ -1598,32 +1661,31 @@
         if (row.antibiotic_pass === false) classes.push('fail');
         else if (!row.matched) classes.push('unmatched');
         if (duplicates.has(row)) classes.push('duplicate');
+        const tip = loadMetaTooltip(row);
         const cls = classes.length ? ' class="' + classes.join(' ') + '"' : '';
+        const titleAttr = tip ? ' title="' + escapeHtml(tip) + '"' : '';
         const editCell = row.manual
           ? '<button type="button" class="link-btn edit-manual-btn" data-farm="' +
             escapeHtml(row.farm) + '" data-date="' + escapeHtml(row.collection_date) +
             '">Edit</button>'
           : '';
-        return '<tr' + cls + '>' +
+        return '<tr' + cls + titleAttr + '>' +
           '<td data-label="Farm">' + escapeHtml(row.farm) + '</td>' +
           '<td data-label="Date">' + escapeHtml(formatDate(row.collection_date)) + '</td>' +
           '<td data-label="Sample">' + escapeHtml(row.sample_id) + '</td>' +
-          '<td data-label="Driver">' + escapeHtml(row.driver) + '</td>' +
-          '<td data-label="Vehicle">' + escapeHtml(row.vehicle_reg) + '</td>' +
-          '<td data-label="Arrival">' + escapeHtml(row.arrival_time) + '</td>' +
-          '<td data-label="Depart">' + escapeHtml(row.depart_time) + '</td>' +
           '<td class="num" data-label="Volume (L)">' + escapeHtml(intFmt(row.volume_litres)) + '</td>' +
           '<td class="num" data-label="Temp °C">' + escapeHtml(num(row.temp_c, 1)) + '</td>' +
-          '<td class="num" data-label="Cows in milk">' + escapeHtml(intFmt(row.cows_in_milk)) + '</td>' +
+          '<td class="num" data-label="In Milk">' + escapeHtml(intFmt(row.cows_in_milk)) + '</td>' +
           '<td class="num" data-label="Butterfat %">' + escapeHtml(num(row.butterfat_pct, 2)) + '</td>' +
           '<td class="num" data-label="Protein %">' + escapeHtml(num(row.protein_pct, 2)) + '</td>' +
           '<td class="num" data-label="SCC">' + escapeHtml(num(row.scc)) + '</td>' +
-          '<td class="num" data-label="BactoScan">' + escapeHtml(num(row.bactoscan)) + '</td>' +
+          '<td class="num" data-label="Bacto">' + escapeHtml(num(row.bactoscan)) + '</td>' +
           '<td class="num" data-label="Urea %">' + escapeHtml(num(row.urea_pct, 3)) + '</td>' +
           '<td class="num" data-label="FPD">' + escapeHtml(num(row.fpd)) + '</td>' +
-          '<td data-label="A/B">' + abCell(row.antibiotic_pass) + '</td>' +
+          '<td class="col-status" data-label="A/B">' + abCell(row.antibiotic_pass) + '</td>' +
           '<td data-label="Buyer">' + escapeHtml(row.milk_buyer || '') + '</td>' +
-          '<td data-label="NML">' + matchedCell(row.matched) + '</td>' +
+          '<td class="col-status" data-label="NML">' + matchedCell(row.matched) + '</td>' +
+          loadMetaCell(row) +
           '<td data-label="Edit">' + editCell + '</td>' +
           '</tr>';
       }).join('');
@@ -1648,7 +1710,7 @@
         '<td class="num" data-label="Butterfat %">' + escapeHtml(num(row.butterfat_pct, 2)) + '</td>' +
         '<td class="num" data-label="Protein %">' + escapeHtml(num(row.protein_pct, 2)) + '</td>' +
         '<td class="num" data-label="SCC">' + escapeHtml(num(row.scc)) + '</td>' +
-        '<td class="num" data-label="BactoScan">' + escapeHtml(num(row.bactoscan)) + '</td>' +
+        '<td class="num" data-label="Bacto">' + escapeHtml(num(row.bactoscan)) + '</td>' +
         '<td class="num" data-label="FPD">' + escapeHtml(num(row.fpd)) + '</td>' +
         '<td data-label="A/B">' + abCell(row.antibiotic_pass) + '</td>' +
         '<td class="num" data-label="Urea %">' + escapeHtml(num(row.urea_pct, 3)) + '</td>' +
@@ -1661,7 +1723,7 @@
       showMessage('');
       document.getElementById('meta-line').textContent = 'Loading…';
       document.getElementById('table-body').innerHTML =
-        '<tr><td colspan="20" class="empty-state">Loading…</td></tr>';
+        '<tr><td colspan="17" class="empty-state">Loading…</td></tr>';
       document.getElementById('unmatched-body').innerHTML =
         '<tr><td colspan="11" class="empty-state">Loading…</td></tr>';
       try {
@@ -1688,7 +1750,7 @@
       } catch (err) {
         document.getElementById('meta-line').textContent = '';
         document.getElementById('table-body').innerHTML =
-          '<tr><td colspan="20" class="empty-state">Could not load collections.</td></tr>';
+          '<tr><td colspan="17" class="empty-state">Could not load collections.</td></tr>';
         document.getElementById('unmatched-body').innerHTML =
           '<tr><td colspan="11" class="empty-state">Could not load unmatched NML.</td></tr>';
         showMessage(err && err.message ? err.message : String(err), true);
