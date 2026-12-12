@@ -38,6 +38,15 @@ def _haulier_source_files() -> list[str] | None:
     return names or None
 
 
+def _haulier_message_ids() -> list[str] | None:
+    """Optional HAULIER_IMPORT_MESSAGE_IDS filter for one-email restores."""
+    raw = os.getenv("HAULIER_IMPORT_MESSAGE_IDS", "").strip()
+    if not raw:
+        return None
+    ids = [part.strip() for part in raw.split(",") if part.strip()]
+    return ids or None
+
+
 def _delete_collection_ids(db) -> int:
     """Optional HAULIER_DELETE_COLLECTION_IDS=1,2,3 surgical deletes (ops one-shot)."""
     from sqlalchemy import delete
@@ -78,6 +87,12 @@ def _print_stats(label: str, stats: dict[str, Any]) -> None:
     )
     for warning in stats.get("warnings") or []:
         print(f"WARNING [{label}]: {warning}", flush=True)
+    remapped = stats.get("stray_month_rows_remapped")
+    if remapped:
+        print(f"  stray cross-month rows remapped via NML: {remapped}", flush=True)
+    ignored = stats.get("stray_month_rows_ignored")
+    if ignored:
+        print(f"  stray cross-month rows ignored: {ignored}", flush=True)
     mailbox_stats = stats.get("mailbox_stats") or {}
     for farm, info in mailbox_stats.items():
         print(
@@ -131,16 +146,26 @@ def main() -> int:
             print(f"Surgical collection deletes: removed {deleted} row(s).", flush=True)
 
         haulier_files = _haulier_source_files()
+        haulier_message_ids = _haulier_message_ids()
         if haulier_files:
             print(
                 "Haulier source-file filter: "
                 + ", ".join(haulier_files),
                 flush=True,
             )
+        if haulier_message_ids:
+            print(
+                "Haulier message-id filter: "
+                + ", ".join(haulier_message_ids),
+                flush=True,
+            )
         _run_step(
             "Haulier collections",
             lambda: import_haulier_collections(
-                db, days=days, source_files=haulier_files
+                db,
+                days=days,
+                source_files=haulier_files,
+                message_ids=haulier_message_ids,
             ),
             failures=failures,
         )

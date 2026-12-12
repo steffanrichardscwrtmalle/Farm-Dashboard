@@ -39,6 +39,15 @@ def main() -> int:
             "Also honours HAULIER_IMPORT_SOURCE_FILES."
         ),
     )
+    parser.add_argument(
+        "--message-id",
+        action="append",
+        default=None,
+        help=(
+            "Only import attachments from this Graph message id (repeatable). "
+            "Also honours HAULIER_IMPORT_MESSAGE_IDS."
+        ),
+    )
     args = parser.parse_args()
 
     try:
@@ -52,7 +61,10 @@ def main() -> int:
     try:
         print("Step: importing milk haulier collections...", flush=True)
         stats = import_haulier_collections(
-            db, days=args.days, source_files=args.source_file
+            db,
+            days=args.days,
+            source_files=args.source_file,
+            message_ids=args.message_id,
         )
         print(
             f"Processed {stats['files_processed']} report(s), "
