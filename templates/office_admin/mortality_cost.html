@@ -256,6 +256,143 @@
       flex-shrink: 0;
     }
     .reason-option.is-default-off span { color: var(--muted); }
+    .line-detail-cell {
+      cursor: pointer;
+      color: #1e3a5f;
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 2px;
+    }
+    .line-detail-cell:hover,
+    .line-detail-cell:focus-visible {
+      background: #eef4fb;
+      outline: none;
+    }
+    .line-detail-cell.is-empty {
+      cursor: default;
+      color: inherit;
+      text-decoration: none;
+      background: transparent;
+    }
+    .month-card-row.line-detail-row {
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      min-height: 44px;
+    }
+    .month-card-row.line-detail-row:hover,
+    .month-card-row.line-detail-row:focus-visible {
+      background: #eef4fb;
+      outline: none;
+    }
+    .month-card-row.line-detail-row .label { color: #1e3a5f; text-decoration: underline; text-underline-offset: 2px; }
+    .detail-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 300;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2vh 2vw;
+    }
+    .detail-modal[hidden] { display: none; }
+    .detail-modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+    }
+    .detail-modal-body {
+      position: relative;
+      background: var(--card);
+      border-radius: 10px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+      width: min(960px, calc(100vw - 1.5rem));
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      padding: 1rem;
+      min-width: 0;
+    }
+    .detail-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 0.5rem;
+    }
+    .detail-modal-head h3 { margin: 0; font-size: 1.1rem; }
+    .detail-modal-meta {
+      color: var(--muted);
+      font-size: 0.8125rem;
+      margin: 0 0 0.75rem;
+    }
+    .detail-modal-table-wrap {
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      min-height: 0;
+      flex: 1 1 auto;
+    }
+    #detail-table { width: 100%; border-collapse: collapse; }
+    #detail-table th, #detail-table td {
+      padding: 0.45rem 0.55rem;
+      text-align: left;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8125rem;
+    }
+    #detail-table th {
+      background: #1e3a5f;
+      color: #fff;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    #detail-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    #detail-table tbody tr:last-child td { border-bottom: none; }
+    .detail-empty {
+      padding: 1.25rem;
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    #detail-cards { display: none; }
+    .detail-animal-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      margin: 0 0 0.65rem;
+      background: #fff;
+    }
+    .detail-animal-card:last-child { margin-bottom: 0; }
+    .detail-animal-card .card-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      font-weight: 700;
+      color: #1e3a5f;
+      margin: 0 0 0.45rem;
+    }
+    .detail-animal-card .card-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.35rem 0.75rem;
+      font-size: 0.8125rem;
+    }
+    .detail-animal-card .card-grid .field-label {
+      display: block;
+      color: var(--muted);
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+    .detail-animal-card .card-grid .field-value {
+      font-variant-numeric: tabular-nums;
+      word-break: break-word;
+    }
 
     /* Phone: SenseHub / Budgets patterns — wrap filters, 44px taps, cards (no page sideways scroll). */
     @media screen and (max-width: 768px) {
@@ -298,6 +435,24 @@
         display: none !important;
         overflow: visible !important;
       }
+      .detail-modal { padding: 0; align-items: stretch; }
+      .detail-modal-body {
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        border-radius: 0;
+        padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+      }
+      .detail-modal-head { flex-wrap: wrap; }
+      .detail-modal-head button { min-height: 44px; min-width: 5rem; }
+      .detail-modal-table-wrap {
+        overflow: visible;
+        border: none;
+        border-radius: 0;
+      }
+      #detail-table { display: none !important; }
+      #detail-cards { display: block; }
     }
 {% endblock %}
 
@@ -377,6 +532,36 @@
         <p class="summary-note" id="total-cost-note"></p>
       </div>
     </section>
+  </div>
+
+  <div id="detail-modal" class="detail-modal" hidden>
+    <div class="detail-modal-backdrop" data-close-detail="1"></div>
+    <div class="detail-modal-body" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+      <div class="detail-modal-head">
+        <h3 id="detail-modal-title">Deaths</h3>
+        <button type="button" class="secondary small" data-close-detail="1">Close</button>
+      </div>
+      <p class="detail-modal-meta" id="detail-modal-meta"></p>
+      <div class="detail-modal-table-wrap" id="detail-modal-table-wrap">
+        <table id="detail-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Farm</th>
+              <th>Death date</th>
+              <th>Reason</th>
+              <th>Age</th>
+              <th>Lact</th>
+              <th>DIM</th>
+              <th>£</th>
+            </tr>
+          </thead>
+          <tbody id="detail-table-body"></tbody>
+        </table>
+        <div id="detail-cards" aria-live="polite"></div>
+        <div class="detail-empty" id="detail-empty" hidden></div>
+      </div>
+    </div>
   </div>
 {% endblock %}
 
@@ -601,6 +786,32 @@
       return `£${Math.round(n || 0).toLocaleString("en-GB")}`;
     }
 
+    function formatDisplayDate(iso) {
+      if (!iso) return "—";
+      const d = parseIsoDate(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      const day = String(d.getDate()).padStart(2, "0");
+      const mon = String(d.getMonth() + 1).padStart(2, "0");
+      const year = String(d.getFullYear()).slice(-2);
+      return `${day}-${mon}-${year}`;
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function lineDetailAttrs(monthStart, group, deaths) {
+      const empty = !deaths ? " is-empty" : "";
+      const clickable = deaths
+        ? ` class="line-detail-cell${empty}" tabindex="0" role="button" data-month="${escapeHtml(monthStart)}" data-group="${escapeHtml(group)}" title="Show animals"`
+        : ` class="line-detail-cell is-empty"`;
+      return clickable;
+    }
+
     function renderMethodology(methodology) {
       const note = document.getElementById("methodology-note");
       const list = document.getElementById("methodology-list");
@@ -650,12 +861,17 @@
       if (!multi) {
         const only = categories[0];
         const bucket = row.categories?.[only] || { deaths: 0, cost: 0 };
-        return `<td>${formatCount(bucket.deaths)}</td><td>${formatMoney(bucket.cost)}</td>`;
+        const attrs = lineDetailAttrs(row.month_start, only, bucket.deaths);
+        return `<td${attrs}>${formatCount(bucket.deaths)}</td><td${attrs}>${formatMoney(bucket.cost)}</td>`;
       }
       return categories.map((g, idx) => {
         const bucket = row.categories?.[g] || { deaths: 0, cost: 0 };
-        const start = idx === 0 ? "" : " class=\"group-start\"";
-        return `<td${start}>${formatCount(bucket.deaths)}</td><td>${formatMoney(bucket.cost)}</td>`;
+        const start = idx === 0 ? "" : " group-start";
+        const empty = !bucket.deaths ? " is-empty" : "";
+        const clickable = bucket.deaths
+          ? ` class="line-detail-cell${start}${empty}" tabindex="0" role="button" data-month="${escapeHtml(row.month_start)}" data-group="${escapeHtml(g)}" title="Show animals"`
+          : ` class="line-detail-cell is-empty${start}"`;
+        return `<td${clickable}>${formatCount(bucket.deaths)}</td><td${clickable}>${formatMoney(bucket.cost)}</td>`;
       }).join("") +
         `<td class="group-start">${formatCount(row.deaths)}</td><td>${formatMoney(row.cost)}</td>`;
     }
@@ -710,11 +926,16 @@
       document.getElementById("summary-panel").style.display = "none";
     }
 
-    function monthCardHtml(title, categories, getBucket, deaths, cost, isTotal) {
+    function monthCardHtml(title, categories, getBucket, deaths, cost, isTotal, monthStart) {
       const rows = categories.map(g => {
         const bucket = getBucket(g) || { deaths: 0, cost: 0 };
+        const canOpen = !isTotal && bucket.deaths > 0 && monthStart;
+        const rowClass = canOpen ? "month-card-row line-detail-row" : "month-card-row";
+        const attrs = canOpen
+          ? ` class="${rowClass}" tabindex="0" role="button" data-month="${escapeHtml(monthStart)}" data-group="${escapeHtml(g)}" title="Show animals"`
+          : ` class="${rowClass}"`;
         return `
-          <div class="month-card-row">
+          <div${attrs}>
             <span class="label">${GROUP_LABELS[g] || g}</span>
             <span class="value">${formatDeathsCost(bucket.deaths, bucket.cost)}</span>
           </div>
@@ -747,6 +968,7 @@
         row.deaths,
         row.cost,
         false,
+        row.month_start,
       )).join("");
       const totalCard = totals
         ? monthCardHtml(
@@ -756,6 +978,7 @@
             totals.deaths,
             totals.cost,
             true,
+            null,
           )
         : "";
       cards.innerHTML = monthCards + totalCard;
@@ -855,6 +1078,101 @@
       loadTimer = setTimeout(loadReport, 80);
     }
 
+    function closeDetailModal() {
+      document.getElementById("detail-modal").hidden = true;
+    }
+
+    function renderDetailAnimals(data) {
+      const body = document.getElementById("detail-table-body");
+      const cards = document.getElementById("detail-cards");
+      const empty = document.getElementById("detail-empty");
+      const table = document.getElementById("detail-table");
+      const animals = data.animals || [];
+      if (!animals.length) {
+        table.hidden = true;
+        cards.innerHTML = "";
+        empty.hidden = false;
+        empty.textContent = "No animals for this month and category with the current filters.";
+        body.innerHTML = "";
+        return;
+      }
+      empty.hidden = true;
+      table.hidden = false;
+      body.innerHTML = animals.map(animal => `
+        <tr>
+          <td>${escapeHtml(animal.cow_id)}</td>
+          <td>${escapeHtml(animal.farm)}</td>
+          <td>${escapeHtml(formatDisplayDate(animal.event_date))}</td>
+          <td>${escapeHtml(animal.reason)}</td>
+          <td>${escapeHtml(animal.age)}</td>
+          <td class="num">${animal.lact == null ? "—" : formatCount(animal.lact)}</td>
+          <td class="num">${animal.dim == null ? "—" : formatCount(animal.dim)}</td>
+          <td class="num">${formatMoney(animal.value)}</td>
+        </tr>
+      `).join("");
+      cards.innerHTML = animals.map(animal => `
+        <article class="detail-animal-card">
+          <div class="card-title">
+            <span>ID ${escapeHtml(animal.cow_id)}</span>
+            <span>${formatMoney(animal.value)}</span>
+          </div>
+          <div class="card-grid">
+            <div><span class="field-label">Farm</span><span class="field-value">${escapeHtml(animal.farm)}</span></div>
+            <div><span class="field-label">Death date</span><span class="field-value">${escapeHtml(formatDisplayDate(animal.event_date))}</span></div>
+            <div><span class="field-label">Reason</span><span class="field-value">${escapeHtml(animal.reason)}</span></div>
+            <div><span class="field-label">Age</span><span class="field-value">${escapeHtml(animal.age)}</span></div>
+            <div><span class="field-label">Lact</span><span class="field-value">${animal.lact == null ? "—" : formatCount(animal.lact)}</span></div>
+            <div><span class="field-label">DIM</span><span class="field-value">${animal.dim == null ? "—" : formatCount(animal.dim)}</span></div>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    async function openLineDetail(monthStart, stockGroup) {
+      if (!monthStart || !stockGroup) return;
+      const title = document.getElementById("detail-modal-title");
+      const meta = document.getElementById("detail-modal-meta");
+      const label = GROUP_LABELS[stockGroup] || stockGroup;
+      const monthDate = parseIsoDate(monthStart);
+      const monthLabel = Number.isNaN(monthDate.getTime())
+        ? monthStart
+        : formatMonthLabel(monthDate);
+      title.textContent = `${monthLabel} · ${label}`;
+      meta.textContent = "Loading animals…";
+      document.getElementById("detail-table").hidden = true;
+      document.getElementById("detail-cards").innerHTML = "";
+      document.getElementById("detail-empty").hidden = true;
+      document.getElementById("detail-table-body").innerHTML = "";
+      document.getElementById("detail-modal").hidden = false;
+
+      const params = buildParams();
+      params.delete("stock_group");
+      params.set("month", monthStart);
+      params.set("stock_group", stockGroup);
+      try {
+        const res = await fetch(`/api/office-admin/mortality-cost/detail?${params}`);
+        if (!res.ok) throw new Error("detail failed");
+        const data = await res.json();
+        meta.textContent = `${formatCount(data.deaths)} death${data.deaths === 1 ? "" : "s"} · ${formatMoney(data.cost)}`;
+        renderDetailAnimals(data);
+      } catch (err) {
+        meta.textContent = "Failed to load animal details.";
+        document.getElementById("detail-table").hidden = true;
+        document.getElementById("detail-cards").innerHTML = "";
+        const empty = document.getElementById("detail-empty");
+        empty.hidden = false;
+        empty.textContent = "Could not load animals for this line.";
+      }
+    }
+
+    function handleLineDetailActivate(event) {
+      const target = event.target.closest("[data-month][data-group]");
+      if (!target || target.classList.contains("is-empty")) return;
+      if (event.type === "keydown" && event.key !== "Enter" && event.key !== " ") return;
+      if (event.type === "keydown") event.preventDefault();
+      openLineDetail(target.dataset.month, target.dataset.group);
+    }
+
     document.getElementById("fiscal-year-select").addEventListener("change", () => {
       initialBoundsSynced = false;
       reasonsInitialized = false;
@@ -904,6 +1222,18 @@
 
     bindMultiSlicers(".farm-slicer-btn");
     bindMultiSlicers(".stock-group-slicer-btn");
+    document.getElementById("table-body").addEventListener("click", handleLineDetailActivate);
+    document.getElementById("table-body").addEventListener("keydown", handleLineDetailActivate);
+    document.getElementById("mobile-cards").addEventListener("click", handleLineDetailActivate);
+    document.getElementById("mobile-cards").addEventListener("keydown", handleLineDetailActivate);
+    document.querySelectorAll("[data-close-detail]").forEach(el => {
+      el.addEventListener("click", closeDetailModal);
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !document.getElementById("detail-modal").hidden) {
+        closeDetailModal();
+      }
+    });
     window.matchMedia("(max-width: 768px)").addEventListener("change", () => {
       if (cachedRows.length) renderTable(cachedRows, cachedCategories, cachedTotals);
     });
