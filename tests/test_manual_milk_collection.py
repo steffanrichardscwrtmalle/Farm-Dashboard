@@ -1102,3 +1102,18 @@ def test_total_volume_widget_opens_monthly_breakdown() -> None:
         date_to=dt.date(2026, 11, 30),
     )
     assert gad["summary"]["total_volume"] == 8000
+
+
+def test_volume_and_per_cow_charts_break_on_missing_days() -> None:
+    """Volume / milk-per-cow charts must not fill across days with no collections."""
+    from pathlib import Path
+
+    template = Path("templates/milk_quality/collections.html").read_text()
+    assert "function calendarDates(dates)" in template
+    assert "const volumeLabels = calendarDates(sparseLabels)" in template
+    assert "const noSpan = { spanGaps: false }" in template
+    assert "metricDatasets('volume_litres', 'Volume', volumeLabels, noSpan)" in template
+    assert "metricDatasets('litres_per_cow', 'L/cow', volumeLabels, noSpan)" in template
+    # Quality charts keep sparse labels (unchanged joining behaviour).
+    assert "metricDatasets('temp_c', 'Temp', sparseLabels)" in template
+
