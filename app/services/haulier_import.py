@@ -311,7 +311,16 @@ def import_haulier_collections(
     prune_keys = _prune_keys_from_newest_emails(
         months_to_prune, newest_email_by_month, keys_by_month_email
     )
+    # Drop same-sample rows the newest sheet still lists on two dates (e.g. 116
+    # on both 4 Sept and 5 Sept); keep the later collection date only.
+    prune_keys = {
+        month_key: _collapse_duplicate_sample_dates(keys)
+        for month_key, keys in prune_keys.items()
+    }
+    _drop_keys_not_in_prune_snapshots(parsed_by_key, prune_keys)
     inserted, updated = _upsert(db, parsed_by_key)
+    # SessionLocal uses autoflush=False; prune/dedupe SELECTs must see inserts.
+    db.flush()
     farms = {key[0] for key in parsed_by_key}
     stale_removed = _prune_stale_month_rows(
         db,
@@ -351,6 +360,50 @@ def _prune_keys_from_newest_emails(
         _received, email_id = recency
         prune_keys[month_key] = set(keys_by_month_email.get(month_key, {}).get(email_id, set()))
     return prune_keys
+
+
+def _collapse_duplicate_sample_dates(keys: set[tuple]) -> set[tuple]:
+    """Keep one row per sample_id: the latest collection_date wins.
+
+    Haulier sheets sometimes leave a re-dated sample on its old day as well as
+    the new one (sample 116 on both 4 Sept and 5 Sept in the final Sept file).
+    """
+    best_by_sample: dict[tuple[str, str], tuple] = {}
+    passthrough: set[tuple] = set()
+    for key in keys:
+        if len(key) < 3:
+            passthrough.add(key)
+            continue
+        farm, collection_date, sample_id = key[0], key[1], key[2]
+        if not sample_id or not isinstance(collection_date, dt.date):
+            passthrough.add(key)
+            continue
+        sample_key = (str(farm), str(sample_id))
+        current = best_by_sample.get(sample_key)
+        if current is None or collection_date > current[1]:
+            best_by_sample[sample_key] = key
+    return passthrough | set(best_by_sample.values())
+
+
+def _drop_keys_not_in_prune_snapshots(
+    parsed_by_key: dict[tuple, dict[str, Any]],
+    prune_keys_by_month: dict[tuple[str, int, int], set[tuple]],
+) -> None:
+    """Remove upsert candidates that the newest-email snapshot rejected."""
+    if not prune_keys_by_month:
+        return
+    allowed: set[tuple] = set()
+    for keys in prune_keys_by_month.values():
+        allowed.update(keys)
+    for key in list(parsed_by_key):
+        farm, collection_date = key[0], key[1]
+        if not isinstance(collection_date, dt.date):
+            continue
+        month_key = (farm, collection_date.year, collection_date.month)
+        if month_key not in prune_keys_by_month:
+            continue
+        if key not in allowed:
+            del parsed_by_key[key]
 
 
 def _row_key(
