@@ -112,8 +112,12 @@
     #volume-month-table tbody tr.volume-discrepancy td.num {
       color: #b91c1c;
     }
-    .volume-modal-body { max-width: 920px; }
+    /* Beat .chart-modal-body.bacto-modal-body (740px) so Statement/Diff fit on desktop. */
+    .chart-modal-body.bacto-modal-body.volume-modal-body {
+      max-width: min(1080px, calc(100vw - 1.5rem));
+    }
     .volume-month-wrap { overflow: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+    #volume-month-table th[title], #volume-month-table td[title] { cursor: help; }
     .volume-discrepancy-legend {
       color: #b91c1c;
       font-size: 0.75rem;
@@ -640,6 +644,8 @@
                 <tr>
                   <th>Month</th>
                   <th class="num">Volume (L)</th>
+                  <th class="num" title="Buyer milk statement litres for the selected farm(s)">Statement (L)</th>
+                  <th class="num" title="Collected volume minus statement litres">Diff (L)</th>
                   <th class="num">Loads</th>
                   <th class="num">Days</th>
                   <th class="num">Avg / day (L)</th>
@@ -1336,6 +1342,24 @@
       return Number.isFinite(n) ? Math.round(n) : null;
     }
 
+    function volumeStatementDiff(collected, statementLitres) {
+      // No statement yet → blank Diff column (same rule as the red flag).
+      if (statementLitres == null || collected == null) return null;
+      const collectedN = Math.round(Number(collected));
+      const statedN = Math.round(Number(statementLitres));
+      if (!Number.isFinite(collectedN) || !Number.isFinite(statedN)) return null;
+      return collectedN - statedN;
+    }
+
+    function signedIntFmt(value) {
+      if (value == null || !Number.isFinite(Number(value))) return '—';
+      const n = Math.round(Number(value));
+      const body = intFmt(Math.abs(n)) || '0';
+      if (n > 0) return '+' + body;
+      if (n < 0) return '-' + body;
+      return body;
+    }
+
     function volumeDisagreesWithStatement(collected, statementLitres) {
       if (statementLitres == null || collected == null) return false;
       const collectedN = Math.round(Number(collected));
@@ -1348,11 +1372,25 @@
       const options = opts || {};
       const discrepant = !!options.discrepant;
       const title = options.title || '';
+      const statementLitres = Object.prototype.hasOwnProperty.call(options, 'statementLitres')
+        ? options.statementLitres
+        : null;
+      const diffLitres = Object.prototype.hasOwnProperty.call(options, 'diffLitres')
+        ? options.diffLitres
+        : null;
       const cls = discrepant ? ' class="volume-discrepancy"' : '';
       const titleAttr = title ? ' title="' + escapeHtml(title) + '"' : '';
+      const statementCell = statementLitres != null
+        ? escapeHtml(intFmt(statementLitres) || '0')
+        : '—';
+      const diffCell = diffLitres != null
+        ? escapeHtml(signedIntFmt(diffLitres))
+        : '—';
       return '<' + tag + cls + titleAttr + '>' +
         '<td>' + escapeHtml(row.monthLabel) + '</td>' +
         '<td class="num">' + escapeHtml(intFmt(row.volume) || '0') + '</td>' +
+        '<td class="num">' + statementCell + '</td>' +
+        '<td class="num">' + diffCell + '</td>' +
         '<td class="num">' + escapeHtml(String(row.loads)) + '</td>' +
         '<td class="num">' + escapeHtml(String(row.days)) + '</td>' +
         '<td class="num">' + escapeHtml(intFmt(row.avgDaily) || '—') + '</td>' +
@@ -1373,21 +1411,36 @@
       if (!data.rows.length) {
         meta.textContent = 'No collection volume for the current farm and date filters.';
         legend.hidden = true;
-        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No monthly volume for the current filters.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No monthly volume for the current filters.</td></tr>';
         tfoot.innerHTML = '';
         return;
       }
       let discrepancyCount = 0;
+      let statementTotal = 0;
+      let statementMonths = 0;
+      let diffTotal = 0;
       tbody.innerHTML = data.rows.map((row) => {
         const stated = statementLitresForMonth(row.monthKey);
+        const diff = volumeStatementDiff(row.volume, stated);
         const discrepant = volumeDisagreesWithStatement(row.volume, stated);
         if (discrepant) discrepancyCount += 1;
-        const delta = discrepant ? Math.round(Number(row.volume) - Number(stated)) : 0;
+        if (stated != null) {
+          statementTotal += stated;
+          statementMonths += 1;
+        }
+        if (diff != null) diffTotal += diff;
         const title = discrepant
           ? ('Collected ' + intFmt(row.volume) + ' L vs statement ' + intFmt(stated) +
-            ' L (Δ ' + (delta > 0 ? '+' : '') + intFmt(delta) + ' L)')
-          : (stated != null ? ('Matches milk statement (' + intFmt(stated) + ' L)') : '');
-        return volumeMonthRowHtml(row, 'tr', { discrepant, title });
+            ' L (Δ ' + signedIntFmt(diff) + ' L)')
+          : (stated != null
+            ? ('Matches milk statement (' + intFmt(stated) + ' L)')
+            : 'No milk statement for this month yet');
+        return volumeMonthRowHtml(row, 'tr', {
+          discrepant,
+          title,
+          statementLitres: stated,
+          diffLitres: diff,
+        });
       }).join('');
       legend.hidden = discrepancyCount === 0;
       meta.textContent = data.rows.length + ' month' + (data.rows.length === 1 ? '' : 's') +
@@ -1405,7 +1458,15 @@
         fat: data.totals.fat,
         protein: data.totals.protein,
         scc: data.totals.scc,
-      }, 'tr');
+      }, 'tr', {
+        statementLitres: statementMonths ? statementTotal : null,
+        diffLitres: statementMonths ? diffTotal : null,
+        title: statementMonths
+          ? ('Statement total covers ' + statementMonths + ' of ' + data.rows.length +
+            ' month' + (data.rows.length === 1 ? '' : 's') +
+            ' (months with no statement are omitted)')
+          : 'No milk statements in this date range yet',
+      });
     }
 
     function openVolumeModal() {

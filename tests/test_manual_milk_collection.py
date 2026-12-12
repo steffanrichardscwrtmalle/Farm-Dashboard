@@ -1037,8 +1037,12 @@ def test_total_volume_widget_opens_monthly_breakdown() -> None:
     assert "computeMonthlyVolumeBreakdown" in template
     assert "Click for monthly breakdown" in template
     assert "volumeDisagreesWithStatement" in template
+    assert "volumeStatementDiff" in template
     assert "volume-discrepancy" in template
     assert "VOLUME_STATEMENT_LITRE_TOLERANCE = 10" in template
+    assert "Statement (L)" in template
+    assert "Diff (L)" in template
+    assert "Collected volume minus statement litres" in template
 
     db = _session()
     db.add(
