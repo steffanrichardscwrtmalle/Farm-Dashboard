@@ -10,6 +10,7 @@ By default scans the last 2 days of mail (yesterday + today). Override with
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -26,6 +27,15 @@ from app.services.haulier_import import import_haulier_collections
 from app.services.milk_statements_import import import_milk_statements
 from app.services.nml_import import import_nml_results
 from app.services.parlour_email_import import import_parlour_milk_flow
+
+
+def _haulier_source_files() -> list[str] | None:
+    """Optional HAULIER_IMPORT_SOURCE_FILES filter for safe single-file restores."""
+    raw = os.getenv("HAULIER_IMPORT_SOURCE_FILES", "").strip()
+    if not raw:
+        return None
+    names = [part.strip() for part in raw.split(",") if part.strip()]
+    return names or None
 
 
 def _configure_stdio() -> None:
@@ -95,9 +105,18 @@ def main() -> int:
     db = SessionLocal()
     failures: list[str] = []
     try:
+        haulier_files = _haulier_source_files()
+        if haulier_files:
+            print(
+                "Haulier source-file filter: "
+                + ", ".join(haulier_files),
+                flush=True,
+            )
         _run_step(
             "Haulier collections",
-            lambda: import_haulier_collections(db, days=days),
+            lambda: import_haulier_collections(
+                db, days=days, source_files=haulier_files
+            ),
             failures=failures,
         )
         _run_step(

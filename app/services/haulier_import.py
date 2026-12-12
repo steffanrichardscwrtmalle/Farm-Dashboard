@@ -7,16 +7,19 @@ Sources, in priority order:
 
 Rows are keyed by (farm, collection_date, sample_id) so re-importing the same
 report (the haulier resends a running monthly sheet near-daily) updates rather
-than duplicates. After upsert, stale keys within each imported month are pruned
-(so re-dated loads do not linger on the old day), then a dedupe pass keeps only
-the most recent email's rows for that month.
+than duplicates. After upsert, stale keys within each *authoritative* imported
+month are pruned (so re-dated loads do not linger on the old day), then a
+dedupe pass keeps the email with the best coverage for that month (day count,
+then recency). Stray cross-month dates in a later workbook must not wipe a
+prior month.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import os
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +61,24 @@ _XLSX_CTYPES = (
 
 # Oldest date used when importing full mailbox history (effectively "everything").
 _EPOCH = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
+
+# A month in one workbook is "authoritative" when it has this many distinct days,
+# or when it ties for the most days in that file. Fewer-day months are treated as
+# stray cross-month noise and neither prune nor win dedupe against a fuller month.
+_MIN_DAYS_FOR_MONTH_AUTHORITY = 7
+
+
+def _source_file_allowlist(
+    source_files: Iterable[str] | None = None,
+) -> set[str] | None:
+    """Optional filename filter from args and/or HAULIER_IMPORT_SOURCE_FILES."""
+    names: set[str] = set()
+    if source_files:
+        names.update(n.strip() for n in source_files if n and n.strip())
+    env_raw = os.getenv("HAULIER_IMPORT_SOURCE_FILES", "").strip()
+    if env_raw:
+        names.update(n.strip() for n in env_raw.split(",") if n.strip())
+    return names or None
 
 
 def haulier_is_configured() -> bool:
@@ -157,13 +178,19 @@ def _iter_sources(
 
 
 def import_haulier_collections(
-    db: Session, *, full_history: bool = False, days: int | None = None
+    db: Session,
+    *,
+    full_history: bool = False,
+    days: int | None = None,
+    source_files: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Read haulier XLSX reports from mail/local folder and upsert collections.
 
     ``days`` scans the last N days of mail (overrides the default lookback).
     When ``full_history`` is True, every matching email is scanned regardless of
     age; otherwise only the last ``HAULIER_LOOKBACK_DAYS`` days are checked.
+    ``source_files`` (or env ``HAULIER_IMPORT_SOURCE_FILES``) limits processing
+    to exact attachment filenames — used for safe single-file restores.
     """
     if not haulier_is_configured():
         raise ValueError(
@@ -179,15 +206,23 @@ def import_haulier_collections(
             days=HAULIER_LOOKBACK_DAYS
         )
 
+    allowlist = _source_file_allowlist(source_files)
+
     # Import lazily so a missing optional dep doesn't break app import.
     from app.services.haulier_xlsx import parse_haulier_xlsx
 
     parsed_by_key: dict[tuple, dict[str, Any]] = {}
+    months_to_prune: set[tuple[str, int, int]] = set()
     files_processed = 0
     files_skipped = 0
+    stray_months_ignored = 0
     warnings: list[str] = []
 
     for source in _iter_sources(warnings, since):
+        filename = source.get("source_file") or ""
+        if allowlist is not None and filename not in allowlist:
+            files_skipped += 1
+            continue
         try:
             result = parse_haulier_xlsx(source["content"])
         except Exception:  # noqa: BLE001 - a single bad file must not abort the run
@@ -199,15 +234,13 @@ def import_haulier_collections(
             files_skipped += 1
             continue
 
-        files_processed += 1
-        received = _parse_received(source.get("received"))
+        # Normalize farm on each row before deciding which months this file owns.
+        prepared: list[dict[str, Any]] = []
         for row in rows:
             farm = row.get("farm") or source.get("mailbox_farm") or "CM"
-            sample_id = (row.get("sample_id") or "").strip()
             collection_date = row.get("collection_date")
             if collection_date is None:
                 continue
-            # Real loads need a positive volume; blank/zero volume is not a load.
             volume = row.get("volume_litres")
             try:
                 vol_n = int(volume) if volume is not None and volume != "" else None
@@ -215,6 +248,26 @@ def import_haulier_collections(
                 vol_n = None
             if vol_n is None or vol_n <= 0:
                 continue
+            prepared.append({**row, "farm": farm, "collection_date": collection_date})
+
+        if not prepared:
+            files_skipped += 1
+            continue
+
+        authoritative = _authoritative_months(prepared)
+        months_to_prune.update(authoritative)
+
+        files_processed += 1
+        received = _parse_received(source.get("received"))
+        for row in prepared:
+            farm = row["farm"]
+            collection_date = row["collection_date"]
+            month_key = (farm, collection_date.year, collection_date.month)
+            if month_key not in authoritative:
+                # Stray cross-month dates (e.g. a Sept day inside a Nov sheet).
+                stray_months_ignored += 1
+                continue
+            sample_id = (row.get("sample_id") or "").strip()
             key = _row_key(
                 farm,
                 collection_date,
@@ -240,7 +293,9 @@ def import_haulier_collections(
 
     inserted, updated = _upsert(db, parsed_by_key)
     farms = {key[0] for key in parsed_by_key}
-    stale_removed = _prune_stale_month_rows(db, parsed_by_key)
+    stale_removed = _prune_stale_month_rows(
+        db, parsed_by_key, months_to_prune=months_to_prune
+    )
     blank_removed = _prune_blank_volume_rows(db, farms)
     removed = _dedupe_month_emails(db, farms) + stale_removed + blank_removed
     db.commit()
@@ -253,6 +308,7 @@ def import_haulier_collections(
         "rows_total": inserted + updated,
         "duplicates_removed": removed,
         "blank_volumes_removed": blank_removed,
+        "stray_month_rows_ignored": stray_months_ignored,
         "warnings": warnings,
         "imported_at": dt.datetime.now().isoformat(timespec="seconds"),
     }
@@ -312,27 +368,58 @@ def _email_recency(row: MilkCollection) -> tuple:
     )
 
 
+def _authoritative_months(
+    rows: Iterable[dict[str, Any]],
+) -> set[tuple[str, int, int]]:
+    """Return (farm, year, month) keys this workbook is allowed to own.
+
+    A month is authoritative when it has the most distinct collection days in
+    the file, or at least ``_MIN_DAYS_FOR_MONTH_AUTHORITY`` days. Thin stray
+    months (a few Sept dates inside a Nov sheet) are excluded.
+    """
+    days_by_month: dict[tuple[str, int, int], set[dt.date]] = defaultdict(set)
+    for row in rows:
+        collection_date = row.get("collection_date")
+        farm = row.get("farm")
+        if collection_date is None or not farm:
+            continue
+        days_by_month[(farm, collection_date.year, collection_date.month)].add(
+            collection_date
+        )
+    if not days_by_month:
+        return set()
+    max_days = max(len(days) for days in days_by_month.values())
+    accepted: set[tuple[str, int, int]] = set()
+    for key, days in days_by_month.items():
+        count = len(days)
+        if count == max_days or count >= _MIN_DAYS_FOR_MONTH_AUTHORITY:
+            accepted.add(key)
+    return accepted
+
+
 def _prune_stale_month_rows(
-    db: Session, parsed_by_key: dict[tuple, dict[str, Any]]
+    db: Session,
+    parsed_by_key: dict[tuple, dict[str, Any]],
+    *,
+    months_to_prune: set[tuple[str, int, int]] | None = None,
 ) -> int:
     """Drop haulier rows that are no longer in this import's month snapshot.
 
     Upsert keys include collection_date, so a re-dated load (e.g. sample 093
     moved from 24 Jul to 25 Jul after a parser fix) inserts the new row but
-    leaves the old one. For every (farm, month) present in ``parsed_by_key``,
-    delete non-manual rows whose natural key is absent from that snapshot.
+    leaves the old one. Only months this import is authoritative for are
+    pruned — stray cross-month dates must not wipe a prior month.
     """
     if not parsed_by_key:
         return 0
 
-    months: set[tuple[str, int, int]] = set()
-    for farm, collection_date, *_rest in parsed_by_key:
-        if collection_date is None:
-            continue
-        months.add((farm, collection_date.year, collection_date.month))
+    if months_to_prune is None:
+        months_to_prune = _authoritative_months(parsed_by_key.values())
+    if not months_to_prune:
+        return 0
 
     removed = 0
-    for farm, year, month in months:
+    for farm, year, month in months_to_prune:
         month_start = dt.date(year, month, 1)
         if month == 12:
             month_end = dt.date(year + 1, 1, 1)
@@ -361,12 +448,12 @@ def _prune_stale_month_rows(
 
 
 def _dedupe_month_emails(db: Session, farms: set[str]) -> int:
-    """Make each (farm, month) reflect only the most recent email for that month.
+    """Make each (farm, month) reflect the email with the best month coverage.
 
-    The haulier resends a running monthly sheet, and a later email is the
-    authoritative snapshot for that month. For every (farm, month) we keep the
-    rows from the most recent email and delete rows that came from any earlier
-    email, so re-dated/withdrawn loads from older reports disappear.
+    The haulier resends a running monthly sheet. Prefer the email with the most
+    distinct collection days for that month; break ties by recency. A newer
+    email that only contributed a handful of stray days must not erase a fuller
+    older month snapshot.
     """
     if not farms:
         return 0
@@ -393,7 +480,10 @@ def _dedupe_month_emails(db: Session, farms: set[str]) -> int:
             continue
         winner = max(
             emails,
-            key=lambda eid: max(_email_recency(r) for r in emails[eid]),
+            key=lambda eid: (
+                len({r.collection_date for r in emails[eid] if r.collection_date}),
+                max(_email_recency(r) for r in emails[eid]),
+            ),
         )
         for eid, items in emails.items():
             if eid == winner:

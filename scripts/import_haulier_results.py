@@ -30,6 +30,15 @@ def main() -> int:
         default=None,
         help="Scan this many days of mail (default: HAULIER_LOOKBACK_DAYS from config).",
     )
+    parser.add_argument(
+        "--source-file",
+        action="append",
+        default=None,
+        help=(
+            "Only import this exact XLSX filename (repeatable). "
+            "Also honours HAULIER_IMPORT_SOURCE_FILES."
+        ),
+    )
     args = parser.parse_args()
 
     try:
@@ -42,7 +51,9 @@ def main() -> int:
     db = SessionLocal()
     try:
         print("Step: importing milk haulier collections...", flush=True)
-        stats = import_haulier_collections(db, days=args.days)
+        stats = import_haulier_collections(
+            db, days=args.days, source_files=args.source_file
+        )
         print(
             f"Processed {stats['files_processed']} report(s), "
             f"skipped {stats['files_skipped']}; "
