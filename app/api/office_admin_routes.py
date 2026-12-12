@@ -28,7 +28,10 @@ from app.services.sales_payments import (
     normalize_sales_reasons,
     unarchive_payments,
 )
-from app.services.mortality_cost import build_mortality_cost_report
+from app.services.mortality_cost import (
+    build_mortality_cost_report,
+    list_mortality_line_detail,
+)
 from app.services.stock_accruals import build_stock_accruals_report
 from app.services.stock_purchases import list_stock_purchases
 from app.services.stock_valuations import build_stock_valuations_report
@@ -190,6 +193,30 @@ def api_mortality_cost(
         db,
         farms=farm,
         stock_groups=stock_group,
+        reasons=reason,
+        month_from=month_from,
+        month_to=month_to,
+        fiscal_year=fiscal_year,
+    )
+
+
+@router.get("/mortality-cost/detail")
+def api_mortality_cost_detail(
+    month: dt.date = Query(..., description="Any day in the target month"),
+    stock_group: str = Query(..., description="cows | youngstock | beef"),
+    farm: list[str] | None = Query(None),
+    reason: list[str] | None = Query(None),
+    month_from: dt.date | None = Query(None),
+    month_to: dt.date | None = Query(None),
+    fiscal_year: int | None = Query(None),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_page(PAGE_OFFICE_ADMIN)),
+):
+    return list_mortality_line_detail(
+        db,
+        month_start=month,
+        stock_group=stock_group,
+        farms=farm,
         reasons=reason,
         month_from=month_from,
         month_to=month_to,

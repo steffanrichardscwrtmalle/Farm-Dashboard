@@ -15,6 +15,7 @@ from app.services.events_common import (
     _iter_month_starts,
     normalize_farms,
 )
+from app.services.cattle_sales import format_age_years_months
 from app.services.inventory_valuation import METHODOLOGY_SUMMARY, compute_value
 from app.services.stock_group import (
     stock_group_from_event_fields,
@@ -131,21 +132,150 @@ def _died_event_clause():
     return CowEvent.event == "DIED"
 
 
-def _death_base_query(selected_farms: list[str]):
-    return (
-        select(
-            CowEvent.event_date,
-            CowEvent.farm,
-            CowEvent.lact,
-            CowEvent.cbrd,
-            CowEvent.gndr,
-            CowEvent.bdat,
-            CowEvent.remark,
+def _death_base_query(selected_farms: list[str], *, detail: bool = False):
+    columns = [
+        CowEvent.event_date,
+        CowEvent.farm,
+        CowEvent.lact,
+        CowEvent.cbrd,
+        CowEvent.gndr,
+        CowEvent.bdat,
+        CowEvent.remark,
+    ]
+    if detail:
+        columns.extend(
+            [
+                CowEvent.cow_id,
+                CowEvent.etag,
+                CowEvent.dim,
+            ]
         )
+    return (
+        select(*columns)
         .where(_died_event_clause())
         .where(CowEvent.event_date.isnot(None))
         .where(CowEvent.farm.in_(selected_farms))
     )
+
+
+def _resolve_effective_window(
+    *,
+    bounds_min: dt.date,
+    bounds_max: dt.date,
+    month_from: dt.date | None,
+    month_to: dt.date | None,
+    fiscal_year: int | None,
+) -> tuple[dt.date, dt.date, dict[str, str]]:
+    if fiscal_year is not None:
+        slider_min, slider_max = _fiscal_year_calendar_bounds(fiscal_year)
+    else:
+        slider_min, slider_max = bounds_min, bounds_max
+
+    effective_from = month_from if month_from is not None else slider_min
+    effective_to = month_to if month_to is not None else slider_max
+    effective_from = max(_month_start(effective_from), _month_start(slider_min), _month_start(bounds_min))
+    effective_to = min(
+        _last_day_of_month(_month_start(effective_to)),
+        slider_max if fiscal_year is not None else bounds_max,
+        bounds_max,
+    )
+    if effective_from > effective_to:
+        effective_from, effective_to = (
+            _month_start(effective_to),
+            _last_day_of_month(_month_start(effective_from)),
+        )
+
+    date_bounds = {
+        "min": max(_month_start(slider_min), _month_start(bounds_min)).isoformat(),
+        "max": min(
+            _last_day_of_month(_month_start(slider_max)),
+            bounds_max,
+        ).isoformat(),
+    }
+    return effective_from, effective_to, date_bounds
+
+
+def _resolve_selected_reasons(
+    db: Session,
+    *,
+    selected_farms: list[str],
+    requested_reasons: list[str] | None,
+    effective_from: dt.date,
+    effective_to: dt.date,
+    fiscal_year: int | None,
+) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    available_reasons = _list_reason_keys(
+        db,
+        selected_farms=selected_farms,
+        month_from=effective_from,
+        month_to=effective_to,
+        fiscal_year=fiscal_year,
+    )
+    if requested_reasons is None:
+        selected_reasons = default_selected_reasons(available_reasons)
+    else:
+        available_set = set(available_reasons)
+        selected_reasons = [key for key in requested_reasons if key in available_set]
+    return (
+        available_reasons,
+        selected_reasons,
+        _reason_options_payload(available_reasons, selected_reasons),
+    )
+
+
+def _format_dim(dim: float | int | None) -> int | None:
+    if dim is None:
+        return None
+    try:
+        return int(round(float(dim)))
+    except (TypeError, ValueError):
+        return None
+
+
+def _animal_detail_row(
+    *,
+    event_date: dt.date,
+    farm: str,
+    lact: int | float | None,
+    cbrd: int | float | None,
+    gndr: str | None,
+    bdat: dt.date | None,
+    remark: str | None,
+    cow_id: str | None,
+    etag: str | None,
+    dim: float | int | None,
+) -> dict[str, Any]:
+    stock_group, _category, value = value_at_death(
+        lact=lact,
+        cbrd=cbrd,
+        gndr=gndr,
+        bdat=bdat,
+        event_date=event_date,
+    )
+    if bdat is None:
+        age_days: int | None = None
+    else:
+        raw_days = (event_date - bdat).days
+        age_days = raw_days if raw_days >= 0 else None
+    reason_key = reason_key_from_remark(remark)
+    try:
+        lact_int = None if lact is None else int(lact)
+    except (TypeError, ValueError):
+        lact_int = None
+    return {
+        "cow_id": (cow_id or "").strip() or "—",
+        "etag": (etag or "").strip() or "—",
+        "farm": farm,
+        "event_date": event_date.isoformat(),
+        "reason": reason_label(reason_key),
+        "reason_key": reason_key,
+        "age_days": age_days,
+        "age": format_age_years_months(age_days) or "—",
+        "lact": lact_int,
+        "dim": _format_dim(dim),
+        "stock_group": stock_group,
+        "value": round(float(value), 0),
+    }
 
 
 def _apply_reason_filter(query, selected_reasons: list[str]):
@@ -295,47 +425,24 @@ def build_mortality_cost_report(
         return empty
 
     bounds_min, bounds_max = bounds
-    if fiscal_year is not None:
-        slider_min, slider_max = _fiscal_year_calendar_bounds(fiscal_year)
-    else:
-        slider_min, slider_max = bounds_min, bounds_max
-
-    effective_from = month_from if month_from is not None else slider_min
-    effective_to = month_to if month_to is not None else slider_max
-    effective_from = max(_month_start(effective_from), _month_start(slider_min), _month_start(bounds_min))
-    effective_to = min(
-        _last_day_of_month(_month_start(effective_to)),
-        slider_max if fiscal_year is not None else bounds_max,
-        bounds_max,
-    )
-    if effective_from > effective_to:
-        effective_from, effective_to = (
-            _month_start(effective_to),
-            _last_day_of_month(_month_start(effective_from)),
-        )
-
-    empty["date_bounds"] = {
-        "min": max(_month_start(slider_min), _month_start(bounds_min)).isoformat(),
-        "max": min(
-            _last_day_of_month(_month_start(slider_max)),
-            bounds_max,
-        ).isoformat(),
-    }
-
-    available_reasons = _list_reason_keys(
-        db,
-        selected_farms=selected_farms,
-        month_from=effective_from,
-        month_to=effective_to,
+    effective_from, effective_to, date_bounds = _resolve_effective_window(
+        bounds_min=bounds_min,
+        bounds_max=bounds_max,
+        month_from=month_from,
+        month_to=month_to,
         fiscal_year=fiscal_year,
     )
-    if requested_reasons is None:
-        selected_reasons = default_selected_reasons(available_reasons)
-    else:
-        available_set = set(available_reasons)
-        selected_reasons = [key for key in requested_reasons if key in available_set]
+    empty["date_bounds"] = date_bounds
 
-    empty["reason_options"] = _reason_options_payload(available_reasons, selected_reasons)
+    _available_reasons, selected_reasons, reason_options = _resolve_selected_reasons(
+        db,
+        selected_farms=selected_farms,
+        requested_reasons=requested_reasons,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        fiscal_year=fiscal_year,
+    )
+    empty["reason_options"] = reason_options
     empty["selected_reasons"] = selected_reasons
 
     if not selected_reasons:
@@ -422,4 +529,125 @@ def build_mortality_cost_report(
             "by_category": totals_by_cat,
         },
         "methodology": empty["methodology"],
+    }
+
+
+def list_mortality_line_detail(
+    db: Session,
+    *,
+    month_start: dt.date,
+    stock_group: str,
+    farms: list[str] | None = None,
+    reasons: list[str] | None = None,
+    month_from: dt.date | None = None,
+    month_to: dt.date | None = None,
+    fiscal_year: int | None = None,
+) -> dict[str, Any]:
+    """Animals contributing to one month × category cell under current filters."""
+    selected_farms = normalize_farms(farms)
+    selected_groups = normalize_stock_groups([stock_group])
+    target_group = selected_groups[0]
+    requested_reasons = normalize_reason_keys(reasons)
+    month_key = _month_start(month_start)
+    month_end = _last_day_of_month(month_key)
+    event_month = month_key.strftime("%b-%y")
+    category_label = CATEGORY_LABELS[target_group]
+
+    empty: dict[str, Any] = {
+        "month_start": month_key.isoformat(),
+        "event_month": event_month,
+        "stock_group": target_group,
+        "category_label": category_label,
+        "animals": [],
+        "deaths": 0,
+        "cost": 0.0,
+        "selected_reasons": [],
+    }
+
+    if not selected_farms:
+        return empty
+
+    bounds = _date_bounds_for_farms(db, selected_farms)
+    if bounds is None:
+        return empty
+
+    bounds_min, bounds_max = bounds
+    effective_from, effective_to, _date_bounds = _resolve_effective_window(
+        bounds_min=bounds_min,
+        bounds_max=bounds_max,
+        month_from=month_from,
+        month_to=month_to,
+        fiscal_year=fiscal_year,
+    )
+
+    # Clip the requested month to the active filter window.
+    range_from = max(month_key, effective_from)
+    range_to = min(month_end, effective_to)
+    if range_from > range_to:
+        return empty
+
+    _available_reasons, selected_reasons, _reason_options = _resolve_selected_reasons(
+        db,
+        selected_farms=selected_farms,
+        requested_reasons=requested_reasons,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        fiscal_year=fiscal_year,
+    )
+    empty["selected_reasons"] = selected_reasons
+    if not selected_reasons:
+        return empty
+
+    query = (
+        _death_base_query(selected_farms, detail=True)
+        .where(CowEvent.event_date >= range_from)
+        .where(CowEvent.event_date <= range_to)
+    )
+    query = _apply_reason_filter(query, selected_reasons)
+    if fiscal_year is not None:
+        query = query.where(CowEvent.fiscal_year == fiscal_year)
+    query = query.order_by(CowEvent.event_date.asc(), CowEvent.cow_id.asc())
+
+    animals: list[dict[str, Any]] = []
+    total_cost = 0.0
+    for (
+        event_date,
+        farm,
+        lact,
+        cbrd,
+        gndr,
+        bdat,
+        remark,
+        cow_id,
+        etag,
+        dim,
+    ) in db.execute(query).all():
+        if event_date is None:
+            continue
+        row = _animal_detail_row(
+            event_date=event_date,
+            farm=farm,
+            lact=lact,
+            cbrd=cbrd,
+            gndr=gndr,
+            bdat=bdat,
+            remark=remark,
+            cow_id=cow_id,
+            etag=etag,
+            dim=dim,
+        )
+        if row["stock_group"] != target_group:
+            continue
+        animals.append(row)
+        total_cost += float(row["value"])
+
+    return {
+        "month_start": month_key.isoformat(),
+        "event_month": event_month,
+        "stock_group": target_group,
+        "category_label": category_label,
+        "animals": animals,
+        "deaths": len(animals),
+        "cost": round(total_cost, 0),
+        "selected_reasons": selected_reasons,
     }

@@ -13,6 +13,7 @@ from app.services.mortality_cost import (
     build_mortality_cost_report,
     default_selected_reasons,
     is_default_excluded_reason,
+    list_mortality_line_detail,
     normalize_stock_groups,
     value_at_death,
 )
@@ -39,6 +40,7 @@ def _died(
     remark: str | None = "NATURAL",
     cbrd: int | None = 50,
     gndr: str | None = "F",
+    dim: float | None = None,
     fiscal_year: int | None = None,
 ) -> CowEvent:
     fy = fiscal_year
@@ -55,6 +57,7 @@ def _died(
         remark=remark,
         cbrd=cbrd,
         gndr=gndr,
+        dim=dim,
         fiscal_year=fy,
         month_label=event_date.strftime("%b-%y"),
     )
@@ -292,3 +295,109 @@ def test_category_filter_limits_rows(db: Session) -> None:
     assert report["totals"]["deaths"] == 1
     assert report["totals"]["cost"] == 1800.0
     assert report["totals"]["by_category"]["cows"]["deaths"] == 1
+
+
+def test_line_detail_lists_animals_for_month_category(db: Session) -> None:
+    db.add_all(
+        [
+            _died(
+                farm="CM",
+                cow_id="101",
+                event_date=dt.date(2026, 4, 8),
+                lact=0,
+                bdat=dt.date(2025, 4, 8),
+                cbrd=40,
+                gndr="F",
+                remark="SMALL",
+                dim=None,
+            ),
+            _died(
+                farm="CM",
+                cow_id="102",
+                event_date=dt.date(2026, 4, 12),
+                lact=2,
+                bdat=dt.date(2020, 1, 1),
+                remark="NATURAL",
+                dim=210,
+            ),
+            _died(
+                farm="CM",
+                cow_id="103",
+                event_date=dt.date(2026, 4, 15),
+                lact=0,
+                bdat=dt.date(2025, 1, 1),
+                cbrd=40,
+                gndr="F",
+                remark="TB",
+            ),
+            _died(
+                farm="GAD",
+                cow_id="201",
+                event_date=dt.date(2026, 4, 20),
+                lact=0,
+                bdat=dt.date(2025, 6, 1),
+                cbrd=40,
+                gndr="F",
+                remark="SMALL",
+            ),
+        ]
+    )
+    db.commit()
+
+    detail = list_mortality_line_detail(
+        db,
+        month_start=dt.date(2026, 4, 1),
+        stock_group="youngstock",
+        farms=["CM"],
+        reasons=["NATURAL", "SMALL"],
+        month_from=dt.date(2026, 4, 1),
+        month_to=dt.date(2026, 4, 30),
+    )
+
+    assert detail["event_month"] == "Apr-26"
+    assert detail["category_label"] == "Youngstock"
+    assert detail["deaths"] == 1
+    assert len(detail["animals"]) == 1
+    animal = detail["animals"][0]
+    assert animal["cow_id"] == "101"
+    assert animal["farm"] == "CM"
+    assert animal["reason"] == "SMALL"
+    assert animal["event_date"] == "2026-04-08"
+    assert animal["age_days"] == 365
+    assert animal["lact"] == 0
+    assert animal["dim"] is None
+    assert animal["value"] == compute_value(0, "Youngstock", 365)
+
+
+def test_line_detail_includes_death_date_reason_dim(db: Session) -> None:
+    db.add(
+        _died(
+            farm="CM",
+            cow_id="55",
+            event_date=dt.date(2026, 6, 18),
+            lact=3,
+            bdat=dt.date(2019, 3, 1),
+            remark="NATURAL",
+            dim=145.6,
+        )
+    )
+    db.commit()
+
+    detail = list_mortality_line_detail(
+        db,
+        month_start=dt.date(2026, 6, 1),
+        stock_group="cows",
+        farms=["CM"],
+        reasons=["NATURAL"],
+        month_from=dt.date(2026, 6, 1),
+        month_to=dt.date(2026, 6, 30),
+    )
+    assert detail["deaths"] == 1
+    animal = detail["animals"][0]
+    assert animal["cow_id"] == "55"
+    assert animal["event_date"] == "2026-06-18"
+    assert animal["reason"] == "NATURAL"
+    assert animal["lact"] == 3
+    assert animal["dim"] == 146
+    assert animal["value"] == 1800.0
+    assert animal["age"] != "—"
