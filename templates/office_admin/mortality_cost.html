@@ -1,0 +1,564 @@
+{% extends "base.html" %}
+
+{% block page_heading %}{{ page_heading }}{% endblock %}
+
+{% block extra_styles %}
+    main { max-width: none; }
+    .page-layout {
+      display: grid;
+      grid-template-columns: minmax(220px, 1fr) minmax(0, 4fr);
+      gap: 1.5rem;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .page-layout { grid-template-columns: 1fr; }
+    }
+    .sidebar-column { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    .filter-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+    }
+    .filter-panel h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+    .filter-section { margin-bottom: 1rem; }
+    .filter-section:last-of-type { margin-bottom: 0; }
+    .filter-section .section-label {
+      display: block;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    .slicer-group { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+    .slicer-group.three-col { grid-template-columns: 1fr 1fr 1fr; }
+    .slicer-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3rem;
+      min-height: 3.25rem;
+      padding: 0.5rem 0.4rem;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      background: #f3f4f6;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .slicer-btn.selected { background: #dceaf7; border-color: #5a9fd4; color: #1e3a5f; }
+    .slicer-btn[data-value="GAD"].selected { background: #ffecd9; border-color: #ffb366; color: #b45309; }
+    .slicer-btn[data-value="youngstock"].selected { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+    .slicer-btn[data-value="beef"].selected { background: #ede9fe; border-color: #a78bfa; color: #5b21b6; }
+    .date-inputs { display: grid; gap: 0.5rem; }
+    .filter-select { width: 100%; margin: 0; }
+    .date-inputs label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.875rem;
+    }
+    .date-inputs input[type="range"] { width: 100%; }
+    .date-inputs .month-label { font-weight: 600; min-width: 4.5rem; text-align: right; }
+    .content-panel { min-width: 0; }
+    .meta-line { color: var(--muted); font-size: 0.875rem; margin-bottom: 0.75rem; }
+    .meta-line.is-loading { font-style: italic; }
+    .table-wrap {
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      -webkit-overflow-scrolling: touch;
+    }
+    #mortality-table { width: 100%; border-collapse: collapse; }
+    #mortality-table th, #mortality-table td {
+      padding: 0.45rem 0.55rem;
+      text-align: right;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--border);
+    }
+    #mortality-table th:first-child, #mortality-table td:first-child { text-align: left; }
+    #mortality-table thead th {
+      background: #1e3a5f;
+      color: #fff;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    #mortality-table thead tr.group-row th {
+      background: #274b73;
+      font-size: 0.8125rem;
+      text-align: center;
+      border-left: 1px solid rgba(255,255,255,0.15);
+    }
+    #mortality-table thead tr.group-row th:first-child {
+      text-align: left;
+      border-left: none;
+    }
+    #mortality-table thead tr.subhead-row th {
+      background: #1e3a5f;
+      font-weight: 500;
+      font-size: 0.75rem;
+    }
+    #mortality-table tbody td.group-start { border-left: 1px solid var(--border); }
+    #mortality-table tfoot th,
+    #mortality-table tfoot td {
+      background: #f3f4f6;
+      font-weight: 600;
+      border-top: 2px solid var(--border);
+    }
+    .summary-panel {
+      margin-top: 1rem;
+      padding: 1rem 1.25rem;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      max-width: 22rem;
+    }
+    .summary-panel h3 {
+      margin: 0 0 0.35rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .summary-panel .summary-value {
+      margin: 0;
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: #1e3a5f;
+      line-height: 1.2;
+    }
+    .summary-panel .summary-note {
+      margin: 0.35rem 0 0;
+      font-size: 0.8125rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .empty-state {
+      padding: 2rem;
+      color: var(--muted);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .help-text { font-size: 0.8125rem; color: var(--muted); line-height: 1.45; margin: 0; }
+    .help-text ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }
+{% endblock %}
+
+{% block content %}
+  <div class="page-layout">
+    <div class="sidebar-column">
+      <aside class="filter-panel">
+        <h2>Filters</h2>
+        <div class="filter-section">
+          <span class="section-label">Farm</span>
+          <div class="slicer-group farm-slicer" role="group" aria-label="Farm">
+            {% for farm in farm_options %}
+            <button type="button" class="slicer-btn farm-slicer-btn selected" data-value="{{ farm }}" aria-pressed="true">
+              {{ farm }}
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="filter-section">
+          <span class="section-label">Category</span>
+          <div class="slicer-group three-col stock-group-slicer" role="group" aria-label="Category">
+            <button type="button" class="slicer-btn stock-group-slicer-btn selected" data-value="cows" aria-pressed="true">Cows</button>
+            <button type="button" class="slicer-btn stock-group-slicer-btn selected" data-value="youngstock" aria-pressed="true">Youngstock</button>
+            <button type="button" class="slicer-btn stock-group-slicer-btn selected" data-value="beef" aria-pressed="true">Beef</button>
+          </div>
+        </div>
+        <div class="filter-section">
+          <span class="section-label">Fiscal year</span>
+          <select id="fiscal-year-select" class="filter-select">
+            <option value="">All</option>
+          </select>
+        </div>
+        <div class="filter-section">
+          <span class="section-label">Month range</span>
+          <div class="date-inputs">
+            <label>From <span class="month-label" id="min-date-label">—</span></label>
+            <input type="range" id="min-date-range" min="0" max="0" value="0">
+            <label>To <span class="month-label" id="max-date-label">—</span></label>
+            <input type="range" id="max-date-range" min="0" max="0" value="0">
+          </div>
+        </div>
+      </aside>
+      <aside class="filter-panel">
+        <h2>About</h2>
+        <p class="help-text" id="methodology-note">
+          Cost is each animal’s inventory valuation on the day it died
+          (true DIED events; TB/OFS counted as sales elsewhere).
+        </p>
+        <ul class="help-text" id="methodology-list"></ul>
+      </aside>
+    </div>
+
+    <section class="content-panel">
+      <p class="meta-line" id="meta-line">Loading mortality cost…</p>
+      <div id="empty-state" class="empty-state" style="display:none;"></div>
+      <div class="table-wrap" data-page-scroll id="table-wrap" style="display:none;">
+        <table id="mortality-table">
+          <thead id="table-head"></thead>
+          <tbody id="table-body"></tbody>
+          <tfoot id="table-foot"></tfoot>
+        </table>
+      </div>
+      <div class="summary-panel" id="summary-panel" style="display:none;">
+        <h3>Total mortality cost</h3>
+        <p class="summary-value" id="total-cost-value">—</p>
+        <p class="summary-note" id="total-cost-note"></p>
+      </div>
+    </section>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    const DEFAULT_MONTH_SPAN = 12;
+    const GROUP_ORDER = ["cows", "youngstock", "beef"];
+    const GROUP_LABELS = { cows: "Cows", youngstock: "Youngstock", beef: "Beef" };
+    let monthList = [];
+    let loadTimer = null;
+    let initialBoundsSynced = false;
+    let cachedRows = [];
+    let cachedCategories = [];
+    let cachedTotals = null;
+
+    function selectedFarms() {
+      return [...document.querySelectorAll(".farm-slicer-btn.selected")].map(btn => btn.dataset.value);
+    }
+
+    function selectedCategories() {
+      const selected = [...document.querySelectorAll(".stock-group-slicer-btn.selected")]
+        .map(btn => btn.dataset.value);
+      return GROUP_ORDER.filter(g => selected.includes(g));
+    }
+
+    function bindMultiSlicers(selector) {
+      document.querySelectorAll(selector).forEach(btn => {
+        btn.addEventListener("click", () => {
+          const selected = btn.classList.contains("selected");
+          const group = [...document.querySelectorAll(selector)];
+          const selectedCount = group.filter(b => b.classList.contains("selected")).length;
+          if (selected && selectedCount <= 1) return;
+          btn.classList.toggle("selected", !selected);
+          btn.setAttribute("aria-pressed", btn.classList.contains("selected") ? "true" : "false");
+          loadReport();
+        });
+      });
+    }
+
+    function parseIsoDate(iso) {
+      const [y, m, d] = iso.split("-").map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function buildMonthList(minIso, maxIso) {
+      const months = [];
+      let d = parseIsoDate(minIso);
+      d = new Date(d.getFullYear(), d.getMonth(), 1);
+      const end = parseIsoDate(maxIso);
+      const endMonth = new Date(end.getFullYear(), end.getMonth(), 1);
+      while (d <= endMonth) {
+        months.push(new Date(d));
+        d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      }
+      return months;
+    }
+
+    function formatMonthLabel(date) {
+      const mon = date.toLocaleDateString("en-GB", { month: "short" });
+      return `${mon}-${String(date.getFullYear()).slice(-2)}`;
+    }
+
+    function toIsoDate(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, "0");
+      const d = String(date.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function lastDayOfMonth(date) {
+      return new Date(date.getFullYear(), date.getMonth() + 1, 0);
+    }
+
+    function updateDateLabels() {
+      const minIdx = parseInt(document.getElementById("min-date-range").value, 10);
+      const maxIdx = parseInt(document.getElementById("max-date-range").value, 10);
+      document.getElementById("min-date-label").textContent =
+        monthList[minIdx] ? formatMonthLabel(monthList[minIdx]) : "—";
+      document.getElementById("max-date-label").textContent =
+        monthList[maxIdx] ? formatMonthLabel(monthList[maxIdx]) : "—";
+    }
+
+    function syncDateBounds(bounds) {
+      const minRange = document.getElementById("min-date-range");
+      const maxRange = document.getElementById("max-date-range");
+      if (!bounds?.min || !bounds?.max) {
+        monthList = [];
+        return;
+      }
+      monthList = buildMonthList(bounds.min, bounds.max);
+      const maxIdx = Math.max(0, monthList.length - 1);
+      const minIdx = Math.max(0, maxIdx - (DEFAULT_MONTH_SPAN - 1));
+      minRange.min = 0;
+      minRange.max = maxIdx;
+      maxRange.min = 0;
+      maxRange.max = maxIdx;
+      minRange.value = minIdx;
+      maxRange.value = maxIdx;
+      updateDateLabels();
+    }
+
+    function buildParams() {
+      const params = new URLSearchParams();
+      selectedFarms().forEach(farm => params.append("farm", farm));
+      selectedCategories().forEach(group => params.append("stock_group", group));
+      const fiscalYear = document.getElementById("fiscal-year-select").value;
+      if (fiscalYear) params.set("fiscal_year", fiscalYear);
+      if (monthList.length) {
+        const minIdx = parseInt(document.getElementById("min-date-range").value, 10);
+        const maxIdx = parseInt(document.getElementById("max-date-range").value, 10);
+        params.set("month_from", toIsoDate(monthList[minIdx]));
+        params.set("month_to", toIsoDate(lastDayOfMonth(monthList[maxIdx])));
+      }
+      return params;
+    }
+
+    function renderFiscalYearOptions(options, selectedValue) {
+      const select = document.getElementById("fiscal-year-select");
+      const current = selectedValue || select.value;
+      select.innerHTML = '<option value="">All</option>';
+      (options || []).forEach(year => {
+        const opt = document.createElement("option");
+        opt.value = String(year);
+        opt.textContent = String(year);
+        select.appendChild(opt);
+      });
+      if (current && [...select.options].some(opt => opt.value === String(current))) {
+        select.value = String(current);
+      } else {
+        select.value = "";
+      }
+    }
+
+    function formatCount(n) {
+      return Math.round(n || 0).toLocaleString("en-GB");
+    }
+
+    function formatMoney(n) {
+      return `£${Math.round(n || 0).toLocaleString("en-GB")}`;
+    }
+
+    function renderMethodology(methodology) {
+      const note = document.getElementById("methodology-note");
+      const list = document.getElementById("methodology-list");
+      if (!methodology) return;
+      if (methodology.note) note.textContent = methodology.note;
+      const items = [
+        methodology.dairy_cows && `Dairy cows: ${methodology.dairy_cows}`,
+        methodology.youngstock && `Youngstock: ${methodology.youngstock}`,
+        methodology.beef && `Beef: ${methodology.beef}`,
+      ].filter(Boolean);
+      list.innerHTML = items.map(text => `<li>${text}</li>`).join("");
+    }
+
+    function renderTableHead(categories) {
+      const multi = categories.length > 1;
+      if (!multi) {
+        document.getElementById("table-head").innerHTML = `
+          <tr>
+            <th>Month</th>
+            <th>Deaths</th>
+            <th>Cost</th>
+          </tr>
+        `;
+        return;
+      }
+      const groupCells = categories
+        .map(g => `<th colspan="2">${GROUP_LABELS[g] || g}</th>`)
+        .join("");
+      const subCells = categories
+        .map(() => `<th>Deaths</th><th>Cost</th>`)
+        .join("");
+      document.getElementById("table-head").innerHTML = `
+        <tr class="group-row">
+          <th rowspan="2">Month</th>
+          ${groupCells}
+          <th colspan="2">Total</th>
+        </tr>
+        <tr class="subhead-row">
+          ${subCells}
+          <th>Deaths</th>
+          <th>Cost</th>
+        </tr>
+      `;
+    }
+
+    function categoryCells(row, categories, multi) {
+      if (!multi) {
+        const only = categories[0];
+        const bucket = row.categories?.[only] || { deaths: 0, cost: 0 };
+        return `<td>${formatCount(bucket.deaths)}</td><td>${formatMoney(bucket.cost)}</td>`;
+      }
+      return categories.map((g, idx) => {
+        const bucket = row.categories?.[g] || { deaths: 0, cost: 0 };
+        const start = idx === 0 ? "" : " class=\"group-start\"";
+        return `<td${start}>${formatCount(bucket.deaths)}</td><td>${formatMoney(bucket.cost)}</td>`;
+      }).join("") +
+        `<td class="group-start">${formatCount(row.deaths)}</td><td>${formatMoney(row.cost)}</td>`;
+    }
+
+    function renderTableFoot(totals, categories) {
+      const foot = document.getElementById("table-foot");
+      if (!totals) {
+        foot.innerHTML = "";
+        return;
+      }
+      const multi = categories.length > 1;
+      let cells;
+      if (!multi) {
+        const only = categories[0];
+        const bucket = totals.by_category?.[only] || { deaths: 0, cost: 0 };
+        cells = `<td>${formatCount(bucket.deaths)}</td><td>${formatMoney(bucket.cost)}</td>`;
+      } else {
+        cells = categories.map((g, idx) => {
+          const bucket = totals.by_category?.[g] || { deaths: 0, cost: 0 };
+          const start = idx === 0 ? "" : " class=\"group-start\"";
+          return `<td${start}>${formatCount(bucket.deaths)}</td><td>${formatMoney(bucket.cost)}</td>`;
+        }).join("") +
+          `<td class="group-start">${formatCount(totals.deaths)}</td><td>${formatMoney(totals.cost)}</td>`;
+      }
+      foot.innerHTML = `<tr><td>Total</td>${cells}</tr>`;
+    }
+
+    function renderSummary(totals) {
+      const panel = document.getElementById("summary-panel");
+      if (!totals) {
+        panel.style.display = "none";
+        return;
+      }
+      panel.style.display = "";
+      document.getElementById("total-cost-value").textContent = formatMoney(totals.cost);
+      document.getElementById("total-cost-note").textContent =
+        `${formatCount(totals.deaths)} death${totals.deaths === 1 ? "" : "s"} in selected range`;
+    }
+
+    function renderTable(rows, categories, totals) {
+      cachedRows = rows;
+      cachedCategories = categories;
+      cachedTotals = totals;
+      renderTableHead(categories);
+      const multi = categories.length > 1;
+      document.getElementById("table-body").innerHTML = rows.map(row => `
+        <tr>
+          <td>${row.event_month}</td>
+          ${categoryCells(row, categories, multi)}
+        </tr>
+      `).join("");
+      renderTableFoot(totals, categories);
+      renderSummary(totals);
+    }
+
+    async function loadReport() {
+      const meta = document.getElementById("meta-line");
+      const empty = document.getElementById("empty-state");
+      const wrap = document.getElementById("table-wrap");
+      const farms = selectedFarms();
+      const categories = selectedCategories();
+      if (!farms.length) {
+        meta.textContent = "";
+        empty.style.display = "";
+        empty.textContent = "Please select at least one farm.";
+        wrap.style.display = "none";
+        document.getElementById("summary-panel").style.display = "none";
+        return;
+      }
+      if (!categories.length) {
+        meta.textContent = "";
+        empty.style.display = "";
+        empty.textContent = "Please select at least one category.";
+        wrap.style.display = "none";
+        document.getElementById("summary-panel").style.display = "none";
+        return;
+      }
+
+      meta.classList.add("is-loading");
+      meta.textContent = "Loading mortality cost…";
+      try {
+        const res = await fetch(`/api/office-admin/mortality-cost?${buildParams()}`);
+        if (!res.ok) throw new Error("load failed");
+        const data = await res.json();
+        renderFiscalYearOptions(data.fiscal_year_options || [], data.selected_fiscal_year);
+        renderMethodology(data.methodology);
+        if (data.date_bounds && !initialBoundsSynced) {
+          syncDateBounds(data.date_bounds);
+          initialBoundsSynced = true;
+          await loadReport();
+          return;
+        }
+
+        const rows = data.rows || [];
+        const cats = data.categories || categories;
+        const hasDeaths = (data.totals?.deaths || 0) > 0;
+        meta.classList.remove("is-loading");
+        meta.textContent = `${farms.join(" + ")} · ${cats.map(g => GROUP_LABELS[g] || g).join(", ")}: ${rows.length.toLocaleString("en-GB")} months`;
+
+        if (!rows.length || !hasDeaths) {
+          empty.style.display = "";
+          empty.textContent = "No mortality cost data for the selected filters.";
+          wrap.style.display = "none";
+          document.getElementById("summary-panel").style.display = "none";
+          return;
+        }
+
+        empty.style.display = "none";
+        wrap.style.display = "";
+        renderTable(rows, cats, data.totals);
+      } catch (err) {
+        meta.classList.remove("is-loading");
+        meta.textContent = "";
+        empty.style.display = "";
+        empty.textContent = "Failed to load mortality cost.";
+        wrap.style.display = "none";
+        document.getElementById("summary-panel").style.display = "none";
+      }
+    }
+
+    function scheduleLoad() {
+      clearTimeout(loadTimer);
+      loadTimer = setTimeout(loadReport, 80);
+    }
+
+    document.getElementById("fiscal-year-select").addEventListener("change", () => {
+      initialBoundsSynced = false;
+      scheduleLoad();
+    });
+    document.getElementById("min-date-range").addEventListener("input", () => {
+      const minRange = document.getElementById("min-date-range");
+      const maxRange = document.getElementById("max-date-range");
+      if (parseInt(minRange.value, 10) > parseInt(maxRange.value, 10)) {
+        maxRange.value = minRange.value;
+      }
+      updateDateLabels();
+      scheduleLoad();
+    });
+    document.getElementById("max-date-range").addEventListener("input", () => {
+      const minRange = document.getElementById("min-date-range");
+      const maxRange = document.getElementById("max-date-range");
+      if (parseInt(maxRange.value, 10) < parseInt(minRange.value, 10)) {
+        minRange.value = maxRange.value;
+      }
+      updateDateLabels();
+      scheduleLoad();
+    });
+
+    bindMultiSlicers(".farm-slicer-btn");
+    bindMultiSlicers(".stock-group-slicer-btn");
+    loadReport();
+  </script>
+{% endblock %}

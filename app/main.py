@@ -1378,6 +1378,24 @@ def office_admin_fallen_stock_page(request: Request):
     )
 
 
+@app.get("/office-admin/mortality-cost", response_class=HTMLResponse)
+def office_admin_mortality_cost_page(request: Request):
+    if denied := _page_guard(request, PAGE_OFFICE_ADMIN):
+        return denied
+    from app.models import HERD_FARM_OPTIONS
+
+    return templates.TemplateResponse(
+        request,
+        "office_admin/mortality_cost.html",
+        _template_ctx(
+            request,
+            page_heading="Mortality cost",
+            farm_options=list(HERD_FARM_OPTIONS),
+            **_office_admin_context("Mortality cost", "mortality-cost", "Mortality cost"),
+        ),
+    )
+
+
 @app.get("/office-admin/stock-valuations", response_class=HTMLResponse)
 def office_admin_stock_valuations_page(request: Request):
     if denied := _page_guard(request, PAGE_OFFICE_ADMIN):
