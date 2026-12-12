@@ -112,7 +112,10 @@
     #volume-month-table tbody tr.volume-discrepancy td.num {
       color: #b91c1c;
     }
-    .volume-modal-body { max-width: min(1080px, calc(100vw - 1.5rem)); }
+    /* Beat .chart-modal-body.bacto-modal-body (740px) so Statement/Diff fit on desktop. */
+    .chart-modal-body.bacto-modal-body.volume-modal-body {
+      max-width: min(1080px, calc(100vw - 1.5rem));
+    }
     .volume-month-wrap { overflow: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
     #volume-month-table th[title], #volume-month-table td[title] { cursor: help; }
     .volume-discrepancy-legend {
