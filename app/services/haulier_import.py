@@ -38,7 +38,7 @@ from app.config import (
     LOCAL_HAULIER_DIR,
     graph_cm_is_configured,
 )
-from app.models import MilkCollection
+from app.models import MilkCollection, NmlMilkResult
 from app.services.graph_mail import iter_attachments
 from app.services.graph_onedrive import get_access_token_for, graph_is_configured
 from app.services.haulier_collections import is_editable_collection_source
@@ -79,6 +79,74 @@ def _source_file_allowlist(
     if env_raw:
         names.update(n.strip() for n in env_raw.split(",") if n.strip())
     return names or None
+
+
+def _message_id_allowlist(
+    message_ids: Iterable[str] | None = None,
+) -> set[str] | None:
+    """Optional Graph message-id filter from args and/or HAULIER_IMPORT_MESSAGE_IDS."""
+    ids: set[str] = set()
+    if message_ids:
+        ids.update(m.strip() for m in message_ids if m and m.strip())
+    env_raw = os.getenv("HAULIER_IMPORT_MESSAGE_IDS", "").strip()
+    if env_raw:
+        ids.update(m.strip() for m in env_raw.split(",") if m.strip())
+    return ids or None
+
+
+def _normalize_sample_id(sample_id: str | None) -> str:
+    """Canonical sample token for NML lookup (preserve leading zeros when present)."""
+    raw = (sample_id or "").strip()
+    if not raw:
+        return ""
+    if raw.isdigit():
+        return raw.zfill(3) if len(raw) <= 3 else raw
+    return raw
+
+
+def _nml_date_for_sample(
+    db: Session,
+    *,
+    farm: str,
+    sample_id: str,
+    authoritative: set[tuple[str, int, int]],
+) -> dt.date | None:
+    """Map a sample_id to an NML sample_date inside this sheet's owned months.
+
+    Used to recover loads whose date header was mistyped into another month
+    (e.g. Nov samples 039-042 labelled '25 September' inside the Nov workbook).
+    Sample numbers recycle across months, so matches are constrained to the
+    workbook's authoritative (farm, year, month) set.
+    """
+    token = _normalize_sample_id(sample_id)
+    if not token or not farm or not authoritative:
+        return None
+    farm_months = [(y, m) for f, y, m in authoritative if f == farm]
+    if not farm_months:
+        return None
+    clauses = []
+    for year, month in farm_months:
+        start = dt.date(year, month, 1)
+        if month == 12:
+            end = dt.date(year + 1, 1, 1)
+        else:
+            end = dt.date(year, month + 1, 1)
+        clauses.append(
+            (NmlMilkResult.sample_date >= start) & (NmlMilkResult.sample_date < end)
+        )
+    # Match both zero-padded and bare numeric forms stored in NML.
+    id_variants = {token, token.lstrip("0") or "0", sample_id.strip()}
+    rows = db.scalars(
+        select(NmlMilkResult).where(
+            NmlMilkResult.farm == farm,
+            NmlMilkResult.sample_id.in_(sorted(id_variants)),
+            or_(*clauses),
+        )
+    ).all()
+    dates = sorted({r.sample_date for r in rows if r.sample_date is not None})
+    if len(dates) == 1:
+        return dates[0]
+    return None
 
 
 def haulier_is_configured() -> bool:
@@ -183,6 +251,7 @@ def import_haulier_collections(
     full_history: bool = False,
     days: int | None = None,
     source_files: Iterable[str] | None = None,
+    message_ids: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Read haulier XLSX reports from mail/local folder and upsert collections.
 
@@ -191,6 +260,8 @@ def import_haulier_collections(
     age; otherwise only the last ``HAULIER_LOOKBACK_DAYS`` days are checked.
     ``source_files`` (or env ``HAULIER_IMPORT_SOURCE_FILES``) limits processing
     to exact attachment filenames — used for safe single-file restores.
+    ``message_ids`` (or env ``HAULIER_IMPORT_MESSAGE_IDS``) limits processing to
+    specific Graph message ids — used when several resends share one filename.
     """
     if not haulier_is_configured():
         raise ValueError(
@@ -207,6 +278,7 @@ def import_haulier_collections(
         )
 
     allowlist = _source_file_allowlist(source_files)
+    message_allowlist = _message_id_allowlist(message_ids)
 
     # Import lazily so a missing optional dep doesn't break app import.
     from app.services.haulier_xlsx import parse_haulier_xlsx
@@ -223,11 +295,16 @@ def import_haulier_collections(
     files_processed = 0
     files_skipped = 0
     stray_months_ignored = 0
+    stray_months_remapped = 0
     warnings: list[str] = []
 
     for source in _iter_sources(warnings, since):
         filename = source.get("source_file") or ""
+        message_id = source.get("message_id") or ""
         if allowlist is not None and filename not in allowlist:
+            files_skipped += 1
+            continue
+        if message_allowlist is not None and message_id not in message_allowlist:
             files_skipped += 1
             continue
         try:
@@ -266,16 +343,31 @@ def import_haulier_collections(
 
         files_processed += 1
         received = _parse_received(source.get("received"))
-        email_id = source.get("message_id") or filename or ""
+        email_id = message_id or filename or ""
         email_keys_this_file: dict[tuple[str, int, int], set[tuple]] = defaultdict(set)
         for row in prepared:
             farm = row["farm"]
             collection_date = row["collection_date"]
             month_key = (farm, collection_date.year, collection_date.month)
             if month_key not in authoritative:
-                # Stray cross-month dates (e.g. a Sept day inside a Nov sheet).
-                stray_months_ignored += 1
-                continue
+                # Stray cross-month date header — recover via NML when the sample
+                # belongs to this workbook's primary month (mistyped day/month).
+                remapped = _nml_date_for_sample(
+                    db,
+                    farm=farm,
+                    sample_id=row.get("sample_id"),
+                    authoritative=authoritative,
+                )
+                if remapped is None:
+                    stray_months_ignored += 1
+                    continue
+                stray_months_remapped += 1
+                collection_date = remapped
+                row = {**row, "collection_date": collection_date}
+                month_key = (farm, collection_date.year, collection_date.month)
+                if month_key not in authoritative:
+                    stray_months_ignored += 1
+                    continue
             sample_id = (row.get("sample_id") or "").strip()
             key = _row_key(
                 farm,
@@ -341,6 +433,7 @@ def import_haulier_collections(
         "duplicates_removed": removed,
         "blank_volumes_removed": blank_removed,
         "stray_month_rows_ignored": stray_months_ignored,
+        "stray_month_rows_remapped": stray_months_remapped,
         "warnings": warnings,
         "imported_at": dt.datetime.now().isoformat(timespec="seconds"),
     }

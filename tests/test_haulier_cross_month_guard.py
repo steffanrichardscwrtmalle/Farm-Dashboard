@@ -7,12 +7,15 @@ import datetime as dt
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from app.models import Base, MilkCollection
+from app.models import Base, MilkCollection, NmlMilkResult
 from app.services.haulier_import import (
     _authoritative_months,
     _collapse_duplicate_sample_dates,
     _dedupe_month_emails,
     _drop_keys_not_in_prune_snapshots,
+    _message_id_allowlist,
+    _nml_date_for_sample,
+    _normalize_sample_id,
     _prune_stale_month_rows,
     _row_key,
     _upsert,
@@ -369,3 +372,66 @@ def test_prune_still_removes_redated_loads_within_authoritative_month() -> None:
     )
     db.commit()
     assert removed == 2
+
+
+def test_normalize_sample_id_zero_pads() -> None:
+    assert _normalize_sample_id("39") == "039"
+    assert _normalize_sample_id("039") == "039"
+    assert _normalize_sample_id("") == ""
+
+
+def test_message_id_allowlist_from_env(monkeypatch) -> None:
+    monkeypatch.setenv("HAULIER_IMPORT_MESSAGE_IDS", "msg-a, msg-b")
+    assert _message_id_allowlist() == {"msg-a", "msg-b"}
+    assert _message_id_allowlist(["msg-c"]) == {"msg-a", "msg-b", "msg-c"}
+
+
+def test_nml_remap_stray_sept_samples_to_november_dates() -> None:
+    """Mistyped Sept headers in a Nov sheet remap via NML sample dates."""
+    db = _session()
+    for sample_id, day in (("039", 25), ("040", 25), ("041", 25), ("042", 26)):
+        db.add(
+            NmlMilkResult(
+                farm="CM",
+                producer_ref="389000184",
+                sample_date=dt.date(2026, 11, day),
+                sample_id=sample_id,
+            )
+        )
+    db.commit()
+
+    authoritative = {("CM", 2026, 11)}
+    assert (
+        _nml_date_for_sample(
+            db, farm="CM", sample_id="039", authoritative=authoritative
+        )
+        == dt.date(2026, 11, 25)
+    )
+    assert (
+        _nml_date_for_sample(
+            db, farm="CM", sample_id="042", authoritative=authoritative
+        )
+        == dt.date(2026, 11, 26)
+    )
+    # Sample numbers recycle — a June NML hit must not win for a Nov sheet.
+    db.add(
+        NmlMilkResult(
+            farm="CM",
+            producer_ref="389000184",
+            sample_date=dt.date(2026, 6, 5),
+            sample_id="042",
+        )
+    )
+    db.commit()
+    assert (
+        _nml_date_for_sample(
+            db, farm="CM", sample_id="042", authoritative=authoritative
+        )
+        == dt.date(2026, 11, 26)
+    )
+    assert (
+        _nml_date_for_sample(
+            db, farm="CM", sample_id="999", authoritative=authoritative
+        )
+        is None
+    )
