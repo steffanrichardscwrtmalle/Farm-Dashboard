@@ -21,13 +21,17 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import HERD_FARM_OPTIONS, MilkCollection, NmlMilkResult
+from app.models import HERD_FARM_OPTIONS, MilkCollection, MilkStatement, NmlMilkResult
 from app.services.cows_in_milk import cows_in_milk_for_dates
 from app.services.events_common import normalize_farms
 
 XLSX_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
+
+# Haulier tanker totals and buyer statements can differ by a few litres from
+# rounding. Flag only when the absolute gap exceeds this many litres.
+VOLUME_STATEMENT_LITRE_TOLERANCE = 10
 
 # Provenance markers for user/seed loads (kept through email month-dedupe).
 MANUAL_SOURCE_FILE = "manual"
@@ -533,6 +537,62 @@ def _build_trend(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     return trend
 
 
+def statement_litres_by_month(
+    db: Session,
+    farms: list[str],
+) -> dict[str, int]:
+    """Buyer statement litres keyed by YYYY-MM for the selected farms.
+
+    A month is included only when every selected farm has a statement with
+    non-null ``litres_sold``. Months with no statement (or only a partial
+    multi-farm set) are omitted so the UI does not treat "not yet received"
+    as a discrepancy.
+    """
+    selected = [f.strip().upper() for f in farms if f and f.strip()]
+    if not selected:
+        return {}
+
+    rows = db.scalars(
+        select(MilkStatement).where(MilkStatement.farm.in_(selected))
+    ).all()
+    by_month: dict[dt.date, dict[str, int]] = {}
+    for row in rows:
+        if row.statement_month is None or row.litres_sold is None:
+            continue
+        farm = (row.farm or "").strip().upper()
+        if farm not in selected:
+            continue
+        by_month.setdefault(row.statement_month, {})[farm] = int(row.litres_sold)
+
+    out: dict[str, int] = {}
+    needed = set(selected)
+    for month_start, farm_litres in by_month.items():
+        if set(farm_litres) != needed:
+            continue
+        out[month_start.strftime("%Y-%m")] = sum(farm_litres.values())
+    return out
+
+
+def volumes_disagree_with_statement(
+    collected_litres: int | float | None,
+    statement_litres: int | float | None,
+    *,
+    tolerance: int = VOLUME_STATEMENT_LITRE_TOLERANCE,
+) -> bool:
+    """True when collected volume disagrees with a received statement.
+
+    No statement (``None``) means not yet received — never a discrepancy.
+    """
+    if statement_litres is None or collected_litres is None:
+        return False
+    try:
+        collected = int(round(float(collected_litres)))
+        stated = int(round(float(statement_litres)))
+    except (TypeError, ValueError):
+        return False
+    return abs(collected - stated) > int(tolerance)
+
+
 def list_collections(
     db: Session,
     *,
@@ -548,6 +608,7 @@ def list_collections(
             "summary": _summary([]),
             "trend": {},
             "unmatched_nml": [],
+            "statement_litres_by_month": {},
         }
 
     # Permanently drop blank/zero-volume rows (not real loads).
@@ -624,6 +685,7 @@ def list_collections(
         "summary": _summary(rows, unmatched_nml=unmatched_nml),
         "trend": trend,
         "unmatched_nml": unmatched_nml,
+        "statement_litres_by_month": statement_litres_by_month(db, selected_farms),
     }
 
 
