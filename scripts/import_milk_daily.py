@@ -38,6 +38,27 @@ def _haulier_source_files() -> list[str] | None:
     return names or None
 
 
+def _delete_collection_ids(db) -> int:
+    """Optional HAULIER_DELETE_COLLECTION_IDS=1,2,3 surgical deletes (ops one-shot)."""
+    from sqlalchemy import delete
+
+    from app.models import MilkCollection
+
+    raw = os.getenv("HAULIER_DELETE_COLLECTION_IDS", "").strip()
+    if not raw:
+        return 0
+    ids: list[int] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if part.isdigit():
+            ids.append(int(part))
+    if not ids:
+        return 0
+    result = db.execute(delete(MilkCollection).where(MilkCollection.id.in_(ids)))
+    db.commit()
+    return int(result.rowcount or 0)
+
+
 def _configure_stdio() -> None:
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -105,6 +126,10 @@ def main() -> int:
     db = SessionLocal()
     failures: list[str] = []
     try:
+        deleted = _delete_collection_ids(db)
+        if deleted:
+            print(f"Surgical collection deletes: removed {deleted} row(s).", flush=True)
+
         haulier_files = _haulier_source_files()
         if haulier_files:
             print(

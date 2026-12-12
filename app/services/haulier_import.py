@@ -212,6 +212,13 @@ def import_haulier_collections(
     from app.services.haulier_xlsx import parse_haulier_xlsx
 
     parsed_by_key: dict[tuple, dict[str, Any]] = {}
+    # Per (farm, year, month): newest email identity + the keys that email owns.
+    # Prune must use the newest sheet's keys only — unioning every resend would
+    # keep loads that a later sheet re-dated away (e.g. sample 116 on 4 Sept).
+    newest_email_by_month: dict[tuple[str, int, int], tuple] = {}
+    keys_by_month_email: dict[
+        tuple[str, int, int], dict[str, set[tuple]]
+    ] = defaultdict(dict)
     months_to_prune: set[tuple[str, int, int]] = set()
     files_processed = 0
     files_skipped = 0
@@ -259,6 +266,8 @@ def import_haulier_collections(
 
         files_processed += 1
         received = _parse_received(source.get("received"))
+        email_id = source.get("message_id") or filename or ""
+        email_keys_this_file: dict[tuple[str, int, int], set[tuple]] = defaultdict(set)
         for row in prepared:
             farm = row["farm"]
             collection_date = row["collection_date"]
@@ -290,11 +299,25 @@ def import_haulier_collections(
             existing = parsed_by_key.get(key)
             if existing is None or _is_newer(received, existing.get("source_received")):
                 parsed_by_key[key] = record
+            email_keys_this_file[month_key].add(key)
 
+        recency = (received or dt.datetime.min, email_id)
+        for month_key, keys in email_keys_this_file.items():
+            keys_by_month_email[month_key][email_id] = set(keys)
+            current_best = newest_email_by_month.get(month_key)
+            if current_best is None or recency >= current_best:
+                newest_email_by_month[month_key] = recency
+
+    prune_keys = _prune_keys_from_newest_emails(
+        months_to_prune, newest_email_by_month, keys_by_month_email
+    )
     inserted, updated = _upsert(db, parsed_by_key)
     farms = {key[0] for key in parsed_by_key}
     stale_removed = _prune_stale_month_rows(
-        db, parsed_by_key, months_to_prune=months_to_prune
+        db,
+        parsed_by_key,
+        months_to_prune=months_to_prune,
+        prune_keys_by_month=prune_keys,
     )
     blank_removed = _prune_blank_volume_rows(db, farms)
     removed = _dedupe_month_emails(db, farms) + stale_removed + blank_removed
@@ -312,6 +335,22 @@ def import_haulier_collections(
         "warnings": warnings,
         "imported_at": dt.datetime.now().isoformat(timespec="seconds"),
     }
+
+
+def _prune_keys_from_newest_emails(
+    months_to_prune: set[tuple[str, int, int]],
+    newest_email_by_month: dict[tuple[str, int, int], tuple],
+    keys_by_month_email: dict[tuple[str, int, int], dict[str, set[tuple]]],
+) -> dict[tuple[str, int, int], set[tuple]]:
+    """Snapshot keys for prune: only the newest email per month."""
+    prune_keys: dict[tuple[str, int, int], set[tuple]] = {}
+    for month_key in months_to_prune:
+        recency = newest_email_by_month.get(month_key)
+        if recency is None:
+            continue
+        _received, email_id = recency
+        prune_keys[month_key] = set(keys_by_month_email.get(month_key, {}).get(email_id, set()))
+    return prune_keys
 
 
 def _row_key(
@@ -402,6 +441,7 @@ def _prune_stale_month_rows(
     parsed_by_key: dict[tuple, dict[str, Any]],
     *,
     months_to_prune: set[tuple[str, int, int]] | None = None,
+    prune_keys_by_month: dict[tuple[str, int, int], set[tuple]] | None = None,
 ) -> int:
     """Drop haulier rows that are no longer in this import's month snapshot.
 
@@ -409,8 +449,12 @@ def _prune_stale_month_rows(
     moved from 24 Jul to 25 Jul after a parser fix) inserts the new row but
     leaves the old one. Only months this import is authoritative for are
     pruned — stray cross-month dates must not wipe a prior month.
+
+    When ``prune_keys_by_month`` is set (preferred for multi-resend imports),
+    each month is pruned against that month's newest email keys only — not the
+    union of every historical resend in the same batch.
     """
-    if not parsed_by_key:
+    if not parsed_by_key and not prune_keys_by_month:
         return 0
 
     if months_to_prune is None:
@@ -425,6 +469,17 @@ def _prune_stale_month_rows(
             month_end = dt.date(year + 1, 1, 1)
         else:
             month_end = dt.date(year, month + 1, 1)
+        if prune_keys_by_month is not None:
+            snapshot = prune_keys_by_month.get((farm, year, month), set())
+        else:
+            snapshot = {
+                key
+                for key in parsed_by_key
+                if key[0] == farm
+                and isinstance(key[1], dt.date)
+                and key[1].year == year
+                and key[1].month == month
+            }
         rows = db.scalars(
             select(MilkCollection).where(
                 MilkCollection.farm == farm,
@@ -441,7 +496,7 @@ def _prune_stale_month_rows(
                 (row.sample_id or "").strip(),
                 row.arrival_time,
             )
-            if key not in parsed_by_key:
+            if key not in snapshot:
                 db.delete(row)
                 removed += 1
     return removed
