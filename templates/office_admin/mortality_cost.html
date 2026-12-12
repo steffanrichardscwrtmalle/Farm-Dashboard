@@ -357,6 +357,42 @@
       color: var(--muted);
       font-size: 0.875rem;
     }
+    #detail-cards { display: none; }
+    .detail-animal-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      margin: 0 0 0.65rem;
+      background: #fff;
+    }
+    .detail-animal-card:last-child { margin-bottom: 0; }
+    .detail-animal-card .card-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      font-weight: 700;
+      color: #1e3a5f;
+      margin: 0 0 0.45rem;
+    }
+    .detail-animal-card .card-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.35rem 0.75rem;
+      font-size: 0.8125rem;
+    }
+    .detail-animal-card .card-grid .field-label {
+      display: block;
+      color: var(--muted);
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+    .detail-animal-card .card-grid .field-value {
+      font-variant-numeric: tabular-nums;
+      word-break: break-word;
+    }
 
     /* Phone: SenseHub / Budgets patterns — wrap filters, 44px taps, cards (no page sideways scroll). */
     @media screen and (max-width: 768px) {
@@ -410,7 +446,13 @@
       }
       .detail-modal-head { flex-wrap: wrap; }
       .detail-modal-head button { min-height: 44px; min-width: 5rem; }
-      #detail-table th, #detail-table td { font-size: 0.75rem; padding: 0.4rem 0.4rem; }
+      .detail-modal-table-wrap {
+        overflow: visible;
+        border: none;
+        border-radius: 0;
+      }
+      #detail-table { display: none !important; }
+      #detail-cards { display: block; }
     }
 {% endblock %}
 
@@ -516,6 +558,7 @@
           </thead>
           <tbody id="detail-table-body"></tbody>
         </table>
+        <div id="detail-cards" aria-live="polite"></div>
         <div class="detail-empty" id="detail-empty" hidden></div>
       </div>
     </div>
@@ -1041,11 +1084,13 @@
 
     function renderDetailAnimals(data) {
       const body = document.getElementById("detail-table-body");
+      const cards = document.getElementById("detail-cards");
       const empty = document.getElementById("detail-empty");
       const table = document.getElementById("detail-table");
       const animals = data.animals || [];
       if (!animals.length) {
         table.hidden = true;
+        cards.innerHTML = "";
         empty.hidden = false;
         empty.textContent = "No animals for this month and category with the current filters.";
         body.innerHTML = "";
@@ -1065,6 +1110,22 @@
           <td class="num">${formatMoney(animal.value)}</td>
         </tr>
       `).join("");
+      cards.innerHTML = animals.map(animal => `
+        <article class="detail-animal-card">
+          <div class="card-title">
+            <span>ID ${escapeHtml(animal.cow_id)}</span>
+            <span>${formatMoney(animal.value)}</span>
+          </div>
+          <div class="card-grid">
+            <div><span class="field-label">Farm</span><span class="field-value">${escapeHtml(animal.farm)}</span></div>
+            <div><span class="field-label">Death date</span><span class="field-value">${escapeHtml(formatDisplayDate(animal.event_date))}</span></div>
+            <div><span class="field-label">Reason</span><span class="field-value">${escapeHtml(animal.reason)}</span></div>
+            <div><span class="field-label">Age</span><span class="field-value">${escapeHtml(animal.age)}</span></div>
+            <div><span class="field-label">Lact</span><span class="field-value">${animal.lact == null ? "—" : formatCount(animal.lact)}</span></div>
+            <div><span class="field-label">DIM</span><span class="field-value">${animal.dim == null ? "—" : formatCount(animal.dim)}</span></div>
+          </div>
+        </article>
+      `).join("");
     }
 
     async function openLineDetail(monthStart, stockGroup) {
@@ -1079,6 +1140,7 @@
       title.textContent = `${monthLabel} · ${label}`;
       meta.textContent = "Loading animals…";
       document.getElementById("detail-table").hidden = true;
+      document.getElementById("detail-cards").innerHTML = "";
       document.getElementById("detail-empty").hidden = true;
       document.getElementById("detail-table-body").innerHTML = "";
       document.getElementById("detail-modal").hidden = false;
@@ -1096,6 +1158,7 @@
       } catch (err) {
         meta.textContent = "Failed to load animal details.";
         document.getElementById("detail-table").hidden = true;
+        document.getElementById("detail-cards").innerHTML = "";
         const empty = document.getElementById("detail-empty");
         empty.hidden = false;
         empty.textContent = "Could not load animals for this line.";
