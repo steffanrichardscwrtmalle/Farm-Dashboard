@@ -124,6 +124,103 @@ def test_dedupe_prefers_fuller_older_month_over_newer_strays() -> None:
     assert all(r.source_message_id == "msg-sept" for r in remaining)
 
 
+def test_multi_resend_prune_uses_newest_email_keys_only() -> None:
+    """Older Sept resends must not keep loads the newest sheet re-dated away."""
+    db = _session()
+    # Stale state: sample 116 sitting on 4 Sept from an early sheet.
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=dt.date(2026, 9, 4),
+            sample_id="116",
+            volume_litres=26315,
+            source_file="Cwrt Malle - 09 Sept 2026.xlsx",
+            source_message_id="msg-early",
+            source_received=dt.datetime(2026, 9, 5, 8, 0, 0),
+        )
+    )
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=dt.date(2026, 9, 4),
+            sample_id="113",
+            volume_litres=28017,
+            source_file="Cwrt Malle - 09 Sept 2026.xlsx",
+            source_message_id="msg-early",
+            source_received=dt.datetime(2026, 9, 5, 8, 0, 0),
+        )
+    )
+    db.commit()
+
+    early_key_116 = _row_key("CM", dt.date(2026, 9, 4), "116", None)
+    early_key_113 = _row_key("CM", dt.date(2026, 9, 4), "113", None)
+    late_key_116 = _row_key("CM", dt.date(2026, 9, 5), "116", None)
+    late_key_113 = _row_key("CM", dt.date(2026, 9, 4), "113", None)
+
+    parsed = {
+        early_key_116: {
+            "farm": "CM",
+            "collection_date": dt.date(2026, 9, 4),
+            "sample_id": "116",
+            "volume_litres": 26315,
+            "source_file": "Cwrt Malle - 09 Sept 2026.xlsx",
+            "source_message_id": "msg-early",
+            "source_received": dt.datetime(2026, 9, 5, 8, 0, 0),
+        },
+        early_key_113: {
+            "farm": "CM",
+            "collection_date": dt.date(2026, 9, 4),
+            "sample_id": "113",
+            "volume_litres": 28017,
+            "source_file": "Cwrt Malle - 09 Sept 2026.xlsx",
+            "source_message_id": "msg-early",
+            "source_received": dt.datetime(2026, 9, 5, 8, 0, 0),
+        },
+        # Newest email re-dates 116 to 5 Sept and keeps 113 on 4 Sept.
+        late_key_116: {
+            "farm": "CM",
+            "collection_date": dt.date(2026, 9, 5),
+            "sample_id": "116",
+            "volume_litres": 28016,
+            "source_file": "Cwrt Malle - 09 Sept 2026.xlsx",
+            "source_message_id": "msg-final",
+            "source_received": dt.datetime(2026, 10, 1, 7, 5, 0),
+        },
+        late_key_113: {
+            "farm": "CM",
+            "collection_date": dt.date(2026, 9, 4),
+            "sample_id": "113",
+            "volume_litres": 28017,
+            "source_file": "Cwrt Malle - 09 Sept 2026.xlsx",
+            "source_message_id": "msg-final",
+            "source_received": dt.datetime(2026, 10, 1, 7, 5, 0),
+        },
+    }
+    # Newest email wins per-key for upsert, but prune snapshot is newest-only.
+    parsed[early_key_116] = parsed[early_key_116]  # still in union
+    _upsert(db, parsed)
+    prune_keys = {
+        ("CM", 2026, 9): {late_key_116, late_key_113},
+    }
+    removed = _prune_stale_month_rows(
+        db,
+        parsed,
+        months_to_prune={("CM", 2026, 9)},
+        prune_keys_by_month=prune_keys,
+    )
+    db.commit()
+
+    remaining = {
+        (r.collection_date, r.sample_id, r.volume_litres)
+        for r in db.scalars(select(MilkCollection)).all()
+    }
+    assert removed == 1
+    assert remaining == {
+        (dt.date(2026, 9, 4), "113", 28017),
+        (dt.date(2026, 9, 5), "116", 28016),
+    }
+
+
 def test_prune_still_removes_redated_loads_within_authoritative_month() -> None:
     db = _session()
     for sample, volume in (("090", 28173), ("091", 28015), ("093", 28217), ("094", 28222)):
