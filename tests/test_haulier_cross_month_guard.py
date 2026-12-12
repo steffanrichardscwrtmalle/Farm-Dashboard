@@ -10,7 +10,9 @@ from sqlalchemy.orm import sessionmaker
 from app.models import Base, MilkCollection
 from app.services.haulier_import import (
     _authoritative_months,
+    _collapse_duplicate_sample_dates,
     _dedupe_month_emails,
+    _drop_keys_not_in_prune_snapshots,
     _prune_stale_month_rows,
     _row_key,
     _upsert,
@@ -219,6 +221,92 @@ def test_multi_resend_prune_uses_newest_email_keys_only() -> None:
         (dt.date(2026, 9, 4), "113", 28017),
         (dt.date(2026, 9, 5), "116", 28016),
     }
+
+
+def test_collapse_duplicate_sample_dates_keeps_latest_day() -> None:
+    keys = {
+        _row_key("CM", dt.date(2026, 9, 4), "116", None),
+        _row_key("CM", dt.date(2026, 9, 5), "116", None),
+        _row_key("CM", dt.date(2026, 9, 4), "113", None),
+    }
+    collapsed = _collapse_duplicate_sample_dates(keys)
+    assert collapsed == {
+        _row_key("CM", dt.date(2026, 9, 5), "116", None),
+        _row_key("CM", dt.date(2026, 9, 4), "113", None),
+    }
+
+
+def test_flush_lets_prune_see_pending_early_email_inserts() -> None:
+    """autoflush=False must not let early-resend inserts escape prune/dedupe."""
+    db = _session()
+    # Existing month from the final Oct email.
+    for sample, volume in (("113", 28017), ("114", 28015), ("115", 28014)):
+        db.add(
+            MilkCollection(
+                farm="CM",
+                collection_date=dt.date(2026, 9, 4),
+                sample_id=sample,
+                volume_litres=volume,
+                source_file="Cwrt Malle - 09 Sept 2026.xlsx",
+                source_message_id="msg-final",
+                source_received=dt.datetime(2026, 10, 1, 7, 5, 0),
+            )
+        )
+    db.commit()
+
+    early_keys = {
+        _row_key("CM", dt.date(2026, 9, 4), sample, None): {
+            "farm": "CM",
+            "collection_date": dt.date(2026, 9, 4),
+            "sample_id": sample,
+            "volume_litres": volume,
+            "source_file": "Cwrt Malle - 09 Sept 2026.xlsx",
+            "source_message_id": "msg-early",
+            "source_received": dt.datetime(2026, 9, 8, 11, 14, 0),
+        }
+        for sample, volume in (
+            ("003", 28117),
+            ("004", 28216),
+            ("005", 28043),
+            ("006", 28215),
+        )
+    }
+    final_keys = {
+        _row_key("CM", dt.date(2026, 9, 4), sample, None): {
+            "farm": "CM",
+            "collection_date": dt.date(2026, 9, 4),
+            "sample_id": sample,
+            "volume_litres": volume,
+            "source_file": "Cwrt Malle - 09 Sept 2026.xlsx",
+            "source_message_id": "msg-final",
+            "source_received": dt.datetime(2026, 10, 1, 7, 5, 0),
+        }
+        for sample, volume in (("113", 28017), ("114", 28015), ("115", 28014))
+    }
+    parsed = {**early_keys, **final_keys}
+    prune_keys = {("CM", 2026, 9): set(final_keys)}
+    _drop_keys_not_in_prune_snapshots(parsed, prune_keys)
+    _upsert(db, parsed)
+    db.flush()
+    removed = _prune_stale_month_rows(
+        db,
+        parsed,
+        months_to_prune={("CM", 2026, 9)},
+        prune_keys_by_month=prune_keys,
+    )
+    removed += _dedupe_month_emails(db, {"CM"})
+    db.commit()
+
+    remaining = {
+        (r.collection_date, r.sample_id)
+        for r in db.scalars(select(MilkCollection)).all()
+    }
+    assert remaining == {
+        (dt.date(2026, 9, 4), "113"),
+        (dt.date(2026, 9, 4), "114"),
+        (dt.date(2026, 9, 4), "115"),
+    }
+    assert removed >= 0
 
 
 def test_prune_still_removes_redated_loads_within_authoritative_month() -> None:
