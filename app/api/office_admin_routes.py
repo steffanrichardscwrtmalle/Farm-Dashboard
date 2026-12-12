@@ -179,6 +179,7 @@ def api_unarchive_fallen_stock(
 def api_mortality_cost(
     farm: list[str] | None = Query(None),
     stock_group: list[str] | None = Query(None),
+    reason: list[str] | None = Query(None),
     month_from: dt.date | None = Query(None),
     month_to: dt.date | None = Query(None),
     fiscal_year: int | None = Query(None),
@@ -189,6 +190,7 @@ def api_mortality_cost(
         db,
         farms=farm,
         stock_groups=stock_group,
+        reasons=reason,
         month_from=month_from,
         month_to=month_to,
         fiscal_year=fiscal_year,

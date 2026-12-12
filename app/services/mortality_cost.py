@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import STOCK_GROUP_OPTIONS, CowEvent
@@ -13,7 +13,6 @@ from app.services.events_common import (
     _fiscal_year_calendar_bounds,
     _fiscal_year_from_date,
     _iter_month_starts,
-    death_report_event_clause,
     normalize_farms,
 )
 from app.services.inventory_valuation import METHODOLOGY_SUMMARY, compute_value
@@ -21,12 +20,20 @@ from app.services.stock_group import (
     stock_group_from_event_fields,
     valuation_category_from_stock_group,
 )
+
 VALID_STOCK_GROUPS = set(STOCK_GROUP_OPTIONS)
 CATEGORY_LABELS: dict[str, str] = {
     "cows": "Cows",
     "youngstock": "Youngstock",
     "beef": "Beef",
 }
+
+# API/UI token for DIED rows with null/blank remark.
+BLANK_REASON_TOKEN = "__blank__"
+BLANK_REASON_LABEL = "(Blank)"
+
+# Unticked by default in the reason multi-select (still available to include).
+DEFAULT_EXCLUDED_REASONS: frozenset[str] = frozenset({"OFS", "TB", "OTHER", "BVD"})
 
 
 def normalize_stock_groups(stock_groups: list[str] | None) -> list[str]:
@@ -40,6 +47,43 @@ def normalize_stock_groups(stock_groups: list[str] | None) -> list[str]:
             seen.add(normalized)
     selected = [group for group in STOCK_GROUP_OPTIONS if group in seen]
     return selected or list(STOCK_GROUP_OPTIONS)
+
+
+def reason_key_from_remark(remark: str | None) -> str:
+    value = (remark or "").strip()
+    return BLANK_REASON_TOKEN if not value else value
+
+
+def reason_label(key: str) -> str:
+    return BLANK_REASON_LABEL if key == BLANK_REASON_TOKEN else key
+
+
+def is_default_excluded_reason(key: str) -> bool:
+    if key == BLANK_REASON_TOKEN:
+        return False
+    return key.strip().upper() in DEFAULT_EXCLUDED_REASONS
+
+
+def normalize_reason_keys(reasons: list[str] | None) -> list[str] | None:
+    """None → use defaults later; otherwise return unique tokens preserving order."""
+    if reasons is None:
+        return None
+    selected: list[str] = []
+    seen: set[str] = set()
+    for value in reasons:
+        raw = (value or "").strip()
+        if not raw or raw == BLANK_REASON_TOKEN:
+            key = BLANK_REASON_TOKEN
+        else:
+            key = raw
+        if key not in seen:
+            selected.append(key)
+            seen.add(key)
+    return selected
+
+
+def default_selected_reasons(available: list[str]) -> list[str]:
+    return [key for key in available if not is_default_excluded_reason(key)]
 
 
 def _month_start(value: dt.date) -> dt.date:
@@ -82,6 +126,11 @@ def _empty_group_bucket() -> dict[str, float | int]:
     return {"deaths": 0, "cost": 0.0}
 
 
+def _died_event_clause():
+    """All DIED events (including TB/OFS); reason multi-select decides inclusion."""
+    return CowEvent.event == "DIED"
+
+
 def _death_base_query(selected_farms: list[str]):
     return (
         select(
@@ -91,11 +140,32 @@ def _death_base_query(selected_farms: list[str]):
             CowEvent.cbrd,
             CowEvent.gndr,
             CowEvent.bdat,
+            CowEvent.remark,
         )
-        .where(death_report_event_clause())
+        .where(_died_event_clause())
         .where(CowEvent.event_date.isnot(None))
         .where(CowEvent.farm.in_(selected_farms))
     )
+
+
+def _apply_reason_filter(query, selected_reasons: list[str]):
+    if not selected_reasons:
+        return query.where(False)
+    include_blank = BLANK_REASON_TOKEN in selected_reasons
+    named = [key for key in selected_reasons if key != BLANK_REASON_TOKEN]
+    conditions = []
+    if named:
+        conditions.append(CowEvent.remark.in_(named))
+    if include_blank:
+        conditions.append(
+            or_(
+                CowEvent.remark.is_(None),
+                func.trim(CowEvent.remark) == "",
+            )
+        )
+    if not conditions:
+        return query.where(False)
+    return query.where(or_(*conditions))
 
 
 def _date_bounds_for_farms(
@@ -104,7 +174,7 @@ def _date_bounds_for_farms(
 ) -> tuple[dt.date, dt.date] | None:
     row = db.execute(
         select(func.min(CowEvent.event_date), func.max(CowEvent.event_date))
-        .where(death_report_event_clause())
+        .where(_died_event_clause())
         .where(CowEvent.event_date.isnot(None))
         .where(CowEvent.farm.in_(selected_farms))
     ).one()
@@ -117,7 +187,7 @@ def _date_bounds_for_farms(
 def _fiscal_year_options_for_farms(db: Session, selected_farms: list[str]) -> list[int]:
     rows = db.execute(
         select(CowEvent.fiscal_year)
-        .where(death_report_event_clause())
+        .where(_died_event_clause())
         .where(CowEvent.event_date.isnot(None))
         .where(CowEvent.farm.in_(selected_farms))
         .where(CowEvent.fiscal_year.isnot(None))
@@ -127,11 +197,58 @@ def _fiscal_year_options_for_farms(db: Session, selected_farms: list[str]) -> li
     return [int(year) for (year,) in rows if year is not None]
 
 
+def _list_reason_keys(
+    db: Session,
+    *,
+    selected_farms: list[str],
+    month_from: dt.date | None = None,
+    month_to: dt.date | None = None,
+    fiscal_year: int | None = None,
+) -> list[str]:
+    query = (
+        select(CowEvent.remark)
+        .where(_died_event_clause())
+        .where(CowEvent.event_date.isnot(None))
+        .where(CowEvent.farm.in_(selected_farms))
+        .distinct()
+    )
+    if month_from is not None:
+        query = query.where(CowEvent.event_date >= month_from)
+    if month_to is not None:
+        query = query.where(CowEvent.event_date <= month_to)
+    if fiscal_year is not None:
+        query = query.where(CowEvent.fiscal_year == fiscal_year)
+
+    keys: set[str] = set()
+    for (remark,) in db.execute(query).all():
+        keys.add(reason_key_from_remark(remark))
+
+    # Stable order: named A–Z, blank last.
+    named = sorted((key for key in keys if key != BLANK_REASON_TOKEN), key=str.upper)
+    if BLANK_REASON_TOKEN in keys:
+        named.append(BLANK_REASON_TOKEN)
+    return named
+
+
+def _reason_options_payload(available: list[str], selected: list[str]) -> list[dict[str, Any]]:
+    selected_set = set(selected)
+    return [
+        {
+            "value": key,
+            "label": reason_label(key),
+            "default_selected": not is_default_excluded_reason(key),
+            "selected": key in selected_set,
+        }
+        for key in available
+    ]
+
+
 def build_mortality_cost_report(
     db: Session,
     *,
     farms: list[str] | None = None,
     stock_groups: list[str] | None = None,
+    reasons: list[str] | None = None,
     month_from: dt.date | None = None,
     month_to: dt.date | None = None,
     fiscal_year: int | None = None,
@@ -139,6 +256,7 @@ def build_mortality_cost_report(
     selected_farms = normalize_farms(farms)
     selected_groups = normalize_stock_groups(stock_groups)
     group_set = set(selected_groups)
+    requested_reasons = normalize_reason_keys(reasons)
 
     empty: dict[str, Any] = {
         "rows": [],
@@ -147,6 +265,8 @@ def build_mortality_cost_report(
         "date_bounds": None,
         "fiscal_year_options": [],
         "selected_fiscal_year": fiscal_year,
+        "reason_options": [],
+        "selected_reasons": [],
         "totals": {
             "deaths": 0,
             "cost": 0.0,
@@ -157,8 +277,9 @@ def build_mortality_cost_report(
             "beef": METHODOLOGY_SUMMARY["beef"],
             "youngstock": METHODOLOGY_SUMMARY["youngstock"],
             "note": (
-                "Cost is the inventory valuation of each animal on the day it died "
-                "(true DIED events; TB/OFS counted as sales elsewhere)."
+                "Cost is the inventory valuation of each animal on the day it died. "
+                "Reason filter defaults exclude OFS, TB, Other, and BVD "
+                "(tick to include)."
             ),
         },
     }
@@ -201,17 +322,37 @@ def build_mortality_cost_report(
         ).isoformat(),
     }
 
+    available_reasons = _list_reason_keys(
+        db,
+        selected_farms=selected_farms,
+        month_from=effective_from,
+        month_to=effective_to,
+        fiscal_year=fiscal_year,
+    )
+    if requested_reasons is None:
+        selected_reasons = default_selected_reasons(available_reasons)
+    else:
+        available_set = set(available_reasons)
+        selected_reasons = [key for key in requested_reasons if key in available_set]
+
+    empty["reason_options"] = _reason_options_payload(available_reasons, selected_reasons)
+    empty["selected_reasons"] = selected_reasons
+
+    if not selected_reasons:
+        return empty
+
     query = (
         _death_base_query(selected_farms)
         .where(CowEvent.event_date >= effective_from)
         .where(CowEvent.event_date <= effective_to)
     )
+    query = _apply_reason_filter(query, selected_reasons)
     if fiscal_year is not None:
         query = query.where(CowEvent.fiscal_year == fiscal_year)
 
     # Pivot: month_start → category → {deaths, cost}
     pivot: dict[dt.date, dict[str, dict[str, float | int]]] = {}
-    for event_date, _farm, lact, cbrd, gndr, bdat in db.execute(query).all():
+    for event_date, _farm, lact, cbrd, gndr, bdat, _remark in db.execute(query).all():
         if event_date is None:
             continue
         stock_group, _category, value = value_at_death(
@@ -273,6 +414,8 @@ def build_mortality_cost_report(
         "date_bounds": empty["date_bounds"],
         "fiscal_year_options": fiscal_year_options,
         "selected_fiscal_year": fiscal_year,
+        "reason_options": empty["reason_options"],
+        "selected_reasons": selected_reasons,
         "totals": {
             "deaths": total_deaths,
             "cost": round(total_cost, 0),

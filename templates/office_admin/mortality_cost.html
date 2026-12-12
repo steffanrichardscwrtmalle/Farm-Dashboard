@@ -197,6 +197,65 @@
     }
     .help-text { font-size: 0.8125rem; color: var(--muted); line-height: 1.45; margin: 0; }
     .help-text ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }
+    .reason-dropdown { position: relative; width: 100%; }
+    .reason-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.35rem;
+      margin: 0;
+      min-height: 2.5rem;
+      padding: 0.45rem 0.6rem;
+      font-size: 0.875rem;
+      text-align: left;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .reason-trigger-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .reason-chevron { flex-shrink: 0; font-size: 0.75rem; opacity: 0.7; }
+    .reason-panel {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 0.25rem);
+      z-index: 20;
+      max-height: 16rem;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+      padding: 0.35rem 0;
+    }
+    .reason-panel[hidden] { display: none !important; }
+    .reason-option {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      min-height: 2.5rem;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    .reason-option:hover { background: #f3f4f6; }
+    .reason-option input {
+      width: 1.15rem;
+      height: 1.15rem;
+      flex-shrink: 0;
+    }
+    .reason-option.is-default-off span { color: var(--muted); }
 
     /* Phone: SenseHub / Budgets patterns — wrap filters, 44px taps, cards (no page sideways scroll). */
     @media screen and (max-width: 768px) {
@@ -214,9 +273,27 @@
         font-size: 0.875rem;
         padding: 0.55rem 0.5rem;
       }
-      .filter-select {
+      .filter-select,
+      .reason-trigger {
         min-height: 44px;
         font-size: 16px;
+      }
+      .reason-option {
+        min-height: 44px;
+        font-size: 16px;
+      }
+      .reason-option input {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+      .reason-panel {
+        max-height: min(50vh, 18rem);
+        position: fixed;
+        left: 0.75rem;
+        right: 0.75rem;
+        top: auto;
+        bottom: 0.75rem;
+        z-index: 40;
       }
       .date-inputs input[type="range"] { min-height: 32px; }
       .date-inputs label { min-height: 44px; }
@@ -252,6 +329,16 @@
           </div>
         </div>
         <div class="filter-section">
+          <span class="section-label">Reason</span>
+          <div class="reason-dropdown" id="reason-dropdown">
+            <button type="button" class="reason-trigger" id="reason-trigger" aria-expanded="false" aria-controls="reason-panel">
+              <span class="reason-trigger-label" id="reason-trigger-label">Loading reasons…</span>
+              <span class="reason-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="reason-panel" id="reason-panel" hidden role="group" aria-label="Mortality reasons"></div>
+          </div>
+        </div>
+        <div class="filter-section">
           <span class="section-label">Fiscal year</span>
           <select id="fiscal-year-select" class="filter-select">
             <option value="">All</option>
@@ -270,8 +357,8 @@
       <aside class="filter-panel">
         <h2>About</h2>
         <p class="help-text" id="methodology-note">
-          Cost is each animal’s inventory valuation on the day it died
-          (true DIED events; TB/OFS counted as sales elsewhere).
+          Cost is each animal’s inventory valuation on the day it died.
+          Reason filter defaults exclude OFS, TB, Other, and BVD (tick to include).
         </p>
         <ul class="help-text" id="methodology-list"></ul>
       </aside>
@@ -305,6 +392,8 @@
     let monthList = [];
     let loadTimer = null;
     let initialBoundsSynced = false;
+    let reasonsInitialized = false;
+    let selectedReasonValues = [];
     let cachedRows = [];
     let cachedCategories = [];
     let cachedTotals = null;
@@ -395,10 +484,91 @@
       updateDateLabels();
     }
 
+    function selectedReasons() {
+      if (!reasonsInitialized) return null;
+      return [...selectedReasonValues];
+    }
+
+    function updateReasonTriggerLabel() {
+      const label = document.getElementById("reason-trigger-label");
+      const checked = [...document.querySelectorAll("#reason-panel input[type=checkbox]:checked")];
+      const total = document.querySelectorAll("#reason-panel input[type=checkbox]").length;
+      if (!total) {
+        label.textContent = "No reasons in range";
+        return;
+      }
+      if (!checked.length) {
+        label.textContent = "Select reasons…";
+        return;
+      }
+      if (checked.length === total) {
+        label.textContent = `All reasons (${total})`;
+        return;
+      }
+      if (checked.length <= 2) {
+        label.textContent = checked.map(cb => cb.dataset.label || cb.value).join(", ");
+        return;
+      }
+      label.textContent = `${checked.length} of ${total} reasons`;
+    }
+
+    function closeReasonPanel() {
+      const panel = document.getElementById("reason-panel");
+      const trigger = document.getElementById("reason-trigger");
+      panel.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    }
+
+    function renderReasonOptions(options) {
+      const panel = document.getElementById("reason-panel");
+      if (!options || !options.length) {
+        panel.innerHTML = `<div class="reason-option"><span>No DIED remarks in range</span></div>`;
+        selectedReasonValues = [];
+        reasonsInitialized = true;
+        updateReasonTriggerLabel();
+        return;
+      }
+      const selectedSet = new Set(
+        reasonsInitialized
+          ? selectedReasonValues
+          : options.filter(opt => opt.selected).map(opt => opt.value)
+      );
+      panel.innerHTML = options.map(opt => {
+        const checked = selectedSet.has(opt.value) ? " checked" : "";
+        const offClass = opt.default_selected ? "" : " is-default-off";
+        const safeValue = String(opt.value).replace(/"/g, "&quot;");
+        const safeLabel = String(opt.label).replace(/</g, "&lt;");
+        return `<label class="reason-option${offClass}">
+          <input type="checkbox" value="${safeValue}" data-label="${safeLabel}"${checked}>
+          <span>${safeLabel}</span>
+        </label>`;
+      }).join("");
+      selectedReasonValues = [...selectedSet].filter(value =>
+        options.some(opt => opt.value === value)
+      );
+      // Keep at least the server defaults if our prior selection no longer matches anything.
+      if (!selectedReasonValues.length) {
+        selectedReasonValues = options.filter(opt => opt.selected).map(opt => opt.value);
+        panel.querySelectorAll("input[type=checkbox]").forEach(cb => {
+          cb.checked = selectedReasonValues.includes(cb.value);
+        });
+      }
+      reasonsInitialized = true;
+      updateReasonTriggerLabel();
+    }
+
+    function syncSelectedReasonsFromPanel() {
+      selectedReasonValues = [...document.querySelectorAll("#reason-panel input[type=checkbox]:checked")]
+        .map(cb => cb.value);
+      updateReasonTriggerLabel();
+    }
+
     function buildParams() {
       const params = new URLSearchParams();
       selectedFarms().forEach(farm => params.append("farm", farm));
       selectedCategories().forEach(group => params.append("stock_group", group));
+      const reasons = selectedReasons();
+      if (reasons) reasons.forEach(reason => params.append("reason", reason));
       const fiscalYear = document.getElementById("fiscal-year-select").value;
       if (fiscalYear) params.set("fiscal_year", fiscalYear);
       if (monthList.length) {
@@ -651,6 +821,7 @@
         if (!res.ok) throw new Error("load failed");
         const data = await res.json();
         renderFiscalYearOptions(data.fiscal_year_options || [], data.selected_fiscal_year);
+        renderReasonOptions(data.reason_options || []);
         renderMethodology(data.methodology);
         if (data.date_bounds && !initialBoundsSynced) {
           syncDateBounds(data.date_bounds);
@@ -690,6 +861,7 @@
 
     document.getElementById("fiscal-year-select").addEventListener("change", () => {
       initialBoundsSynced = false;
+      reasonsInitialized = false;
       scheduleLoad();
     });
     document.getElementById("min-date-range").addEventListener("input", () => {
@@ -709,6 +881,29 @@
       }
       updateDateLabels();
       scheduleLoad();
+    });
+
+    document.getElementById("reason-trigger").addEventListener("click", () => {
+      const panel = document.getElementById("reason-panel");
+      const trigger = document.getElementById("reason-trigger");
+      const open = panel.hidden;
+      panel.hidden = !open;
+      trigger.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.getElementById("reason-panel").addEventListener("change", event => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement) || input.type !== "checkbox") return;
+      const checked = [...document.querySelectorAll("#reason-panel input[type=checkbox]:checked")];
+      if (!input.checked && checked.length === 0) {
+        input.checked = true;
+        return;
+      }
+      syncSelectedReasonsFromPanel();
+      scheduleLoad();
+    });
+    document.addEventListener("click", event => {
+      const dropdown = document.getElementById("reason-dropdown");
+      if (!dropdown.contains(event.target)) closeReasonPanel();
     });
 
     bindMultiSlicers(".farm-slicer-btn");

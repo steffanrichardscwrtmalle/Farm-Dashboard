@@ -9,7 +9,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.models import Base, CowEvent
 from app.services.inventory_valuation import compute_value
 from app.services.mortality_cost import (
+    BLANK_REASON_TOKEN,
     build_mortality_cost_report,
+    default_selected_reasons,
+    is_default_excluded_reason,
     normalize_stock_groups,
     value_at_death,
 )
@@ -69,6 +72,20 @@ def test_normalize_stock_groups_preserves_order_and_dedupes() -> None:
     ]
 
 
+def test_default_excluded_reasons() -> None:
+    assert is_default_excluded_reason("OFS")
+    assert is_default_excluded_reason("tb")
+    assert is_default_excluded_reason("Other")
+    assert is_default_excluded_reason("BVD")
+    assert not is_default_excluded_reason("NATURAL")
+    assert not is_default_excluded_reason("SMALL")
+    assert not is_default_excluded_reason(BLANK_REASON_TOKEN)
+    assert default_selected_reasons(["NATURAL", "OFS", "TB", "OTHER", "BVD", "SMALL"]) == [
+        "NATURAL",
+        "SMALL",
+    ]
+
+
 def test_value_at_death_uses_lact_fixed_prices() -> None:
     event_date = dt.date(2026, 6, 15)
     group, category, value = value_at_death(
@@ -99,7 +116,7 @@ def test_value_at_death_youngstock_age_curve() -> None:
     assert value == compute_value(0, "Youngstock", aged)
 
 
-def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) -> None:
+def test_build_report_defaults_exclude_tb_ofs_other_bvd(db: Session) -> None:
     db.add_all(
         [
             _died(
@@ -108,6 +125,7 @@ def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) ->
                 event_date=dt.date(2026, 6, 10),
                 lact=1,
                 bdat=dt.date(2022, 1, 1),
+                remark="NATURAL",
             ),
             _died(
                 farm="CM",
@@ -117,6 +135,7 @@ def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) ->
                 bdat=dt.date(2025, 6, 12),
                 cbrd=40,
                 gndr="F",
+                remark="SMALL",
             ),
             _died(
                 farm="CM",
@@ -127,6 +146,34 @@ def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) ->
                 remark="TB",
             ),
             _died(
+                farm="CM",
+                cow_id="5",
+                event_date=dt.date(2026, 6, 15),
+                lact=2,
+                bdat=dt.date(2020, 1, 1),
+                remark="OFS",
+            ),
+            _died(
+                farm="CM",
+                cow_id="6",
+                event_date=dt.date(2026, 6, 16),
+                lact=0,
+                bdat=dt.date(2025, 1, 1),
+                cbrd=40,
+                gndr="F",
+                remark="OTHER",
+            ),
+            _died(
+                farm="CM",
+                cow_id="7",
+                event_date=dt.date(2026, 6, 17),
+                lact=0,
+                bdat=dt.date(2025, 1, 1),
+                cbrd=40,
+                gndr="F",
+                remark="BVD",
+            ),
+            _died(
                 farm="GAD",
                 cow_id="4",
                 event_date=dt.date(2026, 7, 5),
@@ -134,6 +181,7 @@ def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) ->
                 bdat=dt.date(2025, 1, 1),
                 cbrd=200,
                 gndr="M",
+                remark="NATURAL",
             ),
         ]
     )
@@ -148,6 +196,14 @@ def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) ->
     )
 
     assert report["totals"]["deaths"] == 3
+    assert set(report["selected_reasons"]) == {"NATURAL", "SMALL"}
+    option_by_value = {opt["value"]: opt for opt in report["reason_options"]}
+    assert option_by_value["TB"]["default_selected"] is False
+    assert option_by_value["OFS"]["default_selected"] is False
+    assert option_by_value["OTHER"]["default_selected"] is False
+    assert option_by_value["BVD"]["default_selected"] is False
+    assert option_by_value["NATURAL"]["selected"] is True
+
     jun = next(row for row in report["rows"] if row["event_month"] == "Jun-26")
     jul = next(row for row in report["rows"] if row["event_month"] == "Jul-26")
 
@@ -165,6 +221,41 @@ def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) ->
     assert report["totals"]["cost"] == (
         jun["cost"] + jul["cost"]
     )
+
+
+def test_reason_filter_can_include_tb(db: Session) -> None:
+    db.add_all(
+        [
+            _died(
+                farm="CM",
+                cow_id="1",
+                event_date=dt.date(2026, 6, 10),
+                lact=1,
+                bdat=dt.date(2022, 1, 1),
+                remark="NATURAL",
+            ),
+            _died(
+                farm="CM",
+                cow_id="3",
+                event_date=dt.date(2026, 6, 14),
+                lact=2,
+                bdat=dt.date(2020, 1, 1),
+                remark="TB",
+            ),
+        ]
+    )
+    db.commit()
+
+    report = build_mortality_cost_report(
+        db,
+        farms=["CM"],
+        stock_groups=["cows"],
+        reasons=["NATURAL", "TB"],
+        month_from=dt.date(2026, 6, 1),
+        month_to=dt.date(2026, 6, 30),
+    )
+    assert report["totals"]["deaths"] == 2
+    assert report["totals"]["cost"] == 2500.0 + 2200.0
 
 
 def test_category_filter_limits_rows(db: Session) -> None:
