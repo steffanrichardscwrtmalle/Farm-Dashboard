@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import datetime as dt
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.models import Base, CowEvent
+from app.services.inventory_valuation import compute_value
+from app.services.mortality_cost import (
+    build_mortality_cost_report,
+    normalize_stock_groups,
+    value_at_death,
+)
+
+
+@pytest.fixture
+def db() -> Session:
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine, autoflush=False, autocommit=False)()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def _died(
+    *,
+    farm: str,
+    cow_id: str,
+    event_date: dt.date,
+    lact: int | None,
+    bdat: dt.date | None,
+    remark: str | None = "NATURAL",
+    cbrd: int | None = 50,
+    gndr: str | None = "F",
+    fiscal_year: int | None = None,
+) -> CowEvent:
+    fy = fiscal_year
+    if fy is None:
+        fy = event_date.year + 1 if event_date.month >= 4 else event_date.year
+    return CowEvent(
+        farm=farm,
+        cow_id=cow_id,
+        etag=f"UK{cow_id}",
+        event="DIED",
+        event_date=event_date,
+        lact=lact,
+        bdat=bdat,
+        remark=remark,
+        cbrd=cbrd,
+        gndr=gndr,
+        fiscal_year=fy,
+        month_label=event_date.strftime("%b-%y"),
+    )
+
+
+def test_normalize_stock_groups_defaults_to_all() -> None:
+    assert normalize_stock_groups(None) == ["cows", "youngstock", "beef"]
+    assert normalize_stock_groups([]) == ["cows", "youngstock", "beef"]
+
+
+def test_normalize_stock_groups_preserves_order_and_dedupes() -> None:
+    assert normalize_stock_groups(["beef", "cows", "beef", "invalid"]) == [
+        "cows",
+        "beef",
+    ]
+
+
+def test_value_at_death_uses_lact_fixed_prices() -> None:
+    event_date = dt.date(2026, 6, 15)
+    group, category, value = value_at_death(
+        lact=2,
+        cbrd=50,
+        gndr="F",
+        bdat=dt.date(2020, 1, 1),
+        event_date=event_date,
+    )
+    assert group == "cows"
+    assert category == "Dairy"
+    assert value == 2200.0
+
+
+def test_value_at_death_youngstock_age_curve() -> None:
+    event_date = dt.date(2026, 6, 15)
+    bdat = dt.date(2025, 6, 15)
+    aged = (event_date - bdat).days
+    group, category, value = value_at_death(
+        lact=0,
+        cbrd=50,
+        gndr="F",
+        bdat=bdat,
+        event_date=event_date,
+    )
+    assert group == "youngstock"
+    assert category == "Youngstock"
+    assert value == compute_value(0, "Youngstock", aged)
+
+
+def test_build_report_excludes_tb_ofs_and_sums_by_month_category(db: Session) -> None:
+    db.add_all(
+        [
+            _died(
+                farm="CM",
+                cow_id="1",
+                event_date=dt.date(2026, 6, 10),
+                lact=1,
+                bdat=dt.date(2022, 1, 1),
+            ),
+            _died(
+                farm="CM",
+                cow_id="2",
+                event_date=dt.date(2026, 6, 12),
+                lact=0,
+                bdat=dt.date(2025, 6, 12),
+                cbrd=40,
+                gndr="F",
+            ),
+            _died(
+                farm="CM",
+                cow_id="3",
+                event_date=dt.date(2026, 6, 14),
+                lact=2,
+                bdat=dt.date(2020, 1, 1),
+                remark="TB",
+            ),
+            _died(
+                farm="GAD",
+                cow_id="4",
+                event_date=dt.date(2026, 7, 5),
+                lact=0,
+                bdat=dt.date(2025, 1, 1),
+                cbrd=200,
+                gndr="M",
+            ),
+        ]
+    )
+    db.commit()
+
+    report = build_mortality_cost_report(
+        db,
+        farms=["CM", "GAD"],
+        stock_groups=["cows", "youngstock", "beef"],
+        month_from=dt.date(2026, 6, 1),
+        month_to=dt.date(2026, 7, 31),
+    )
+
+    assert report["totals"]["deaths"] == 3
+    jun = next(row for row in report["rows"] if row["event_month"] == "Jun-26")
+    jul = next(row for row in report["rows"] if row["event_month"] == "Jul-26")
+
+    assert jun["categories"]["cows"]["deaths"] == 1
+    assert jun["categories"]["cows"]["cost"] == 2500.0
+    assert jun["categories"]["youngstock"]["deaths"] == 1
+    assert jun["categories"]["youngstock"]["cost"] == compute_value(
+        0, "Youngstock", 365
+    )
+    assert jun["categories"]["beef"]["deaths"] == 0
+
+    assert jul["categories"]["beef"]["deaths"] == 1
+    aged_beef = (dt.date(2026, 7, 5) - dt.date(2025, 1, 1)).days
+    assert jul["categories"]["beef"]["cost"] == compute_value(0, "Beef", aged_beef)
+    assert report["totals"]["cost"] == (
+        jun["cost"] + jul["cost"]
+    )
+
+
+def test_category_filter_limits_rows(db: Session) -> None:
+    db.add_all(
+        [
+            _died(
+                farm="CM",
+                cow_id="10",
+                event_date=dt.date(2026, 5, 1),
+                lact=3,
+                bdat=dt.date(2018, 1, 1),
+            ),
+            _died(
+                farm="CM",
+                cow_id="11",
+                event_date=dt.date(2026, 5, 2),
+                lact=0,
+                bdat=dt.date(2025, 5, 2),
+                cbrd=30,
+                gndr="F",
+            ),
+        ]
+    )
+    db.commit()
+
+    report = build_mortality_cost_report(
+        db,
+        farms=["CM"],
+        stock_groups=["cows"],
+        month_from=dt.date(2026, 5, 1),
+        month_to=dt.date(2026, 5, 31),
+    )
+    assert report["categories"] == ["cows"]
+    assert report["totals"]["deaths"] == 1
+    assert report["totals"]["cost"] == 1800.0
+    assert report["totals"]["by_category"]["cows"]["deaths"] == 1
