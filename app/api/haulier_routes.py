@@ -191,11 +191,20 @@ def api_haulier_status(
 def api_import_haulier_collections(
     full_history: bool = Query(False),
     days: int | None = Query(None, ge=1),
+    source_file: list[str] | None = Query(
+        None,
+        description="Only import these exact XLSX attachment filenames.",
+    ),
     db: Session = Depends(get_db),
     _: None = Depends(require_import_or_action(ACTION_MILK_COLLECTIONS_IMPORT)),
 ):
     try:
-        return import_haulier_collections(db, full_history=full_history, days=days)
+        return import_haulier_collections(
+            db,
+            full_history=full_history,
+            days=days,
+            source_files=source_file,
+        )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
