@@ -1043,6 +1043,10 @@ def test_total_volume_widget_opens_monthly_breakdown() -> None:
     assert "Statement (L)" in template
     assert "Diff (L)" in template
     assert "Collected volume minus statement litres" in template
+    # Volume breakdown table uses a compact cell grid (not stretch-to-fill).
+    assert "#volume-month-table" in template
+    assert "width: max-content" in template
+    assert "border: 1px solid #5b6572" in template
 
     db = _session()
     db.add(
