@@ -104,8 +104,22 @@
     #bacto-driver-table td.warn { color: #b45309; font-weight: 600; }
     #bacto-driver-table td.bad { color: #b91c1c; font-weight: 600; }
     #ab-fail-table tbody tr.nml-only td { color: var(--muted); }
+    #volume-month-table tbody tr.volume-discrepancy td {
+      background: #fff1f2;
+      color: #b91c1c;
+      font-weight: 600;
+    }
+    #volume-month-table tbody tr.volume-discrepancy td.num {
+      color: #b91c1c;
+    }
     .volume-modal-body { max-width: 920px; }
     .volume-month-wrap { overflow: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+    .volume-discrepancy-legend {
+      color: #b91c1c;
+      font-size: 0.75rem;
+      margin: 0.35rem 0 0;
+    }
+    .volume-discrepancy-legend[hidden] { display: none; }
     .chart-toolbar { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
     .chart-toolbar .section-label { margin: 0; }
     .smoothing-slicer, .outlier-slicer { display: inline-flex; grid-template-columns: none; gap: 0; }
@@ -617,6 +631,9 @@
             </div>
           </div>
           <p class="bacto-modal-meta" id="volume-modal-meta"></p>
+          <p class="volume-discrepancy-legend" id="volume-discrepancy-legend" hidden>
+            Red months: collected litres disagree with the milk statement (&gt;10 L). Months with no statement yet are not flagged.
+          </p>
           <div class="volume-month-wrap">
             <table id="volume-month-table">
               <thead>
@@ -801,6 +818,10 @@
     let rows = [];
     let unmatchedNml = [];
     let trend = {};
+    // YYYY-MM -> statement litres for selected farms (only months with a full statement set).
+    let statementLitresByMonth = {};
+    // Absolute litre gap before a collected-vs-statement month is flagged red.
+    const VOLUME_STATEMENT_LITRE_TOLERANCE = 10;
     let sortKey = 'collection_date';
     let sortDir = -1;
     const charts = {};
@@ -1307,8 +1328,29 @@
       };
     }
 
-    function volumeMonthRowHtml(row, tag) {
-      return '<' + tag + '>' +
+    function statementLitresForMonth(monthKey) {
+      if (!monthKey || !statementLitresByMonth) return null;
+      const raw = statementLitresByMonth[monthKey];
+      if (raw == null || raw === '') return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.round(n) : null;
+    }
+
+    function volumeDisagreesWithStatement(collected, statementLitres) {
+      if (statementLitres == null || collected == null) return false;
+      const collectedN = Math.round(Number(collected));
+      const statedN = Math.round(Number(statementLitres));
+      if (!Number.isFinite(collectedN) || !Number.isFinite(statedN)) return false;
+      return Math.abs(collectedN - statedN) > VOLUME_STATEMENT_LITRE_TOLERANCE;
+    }
+
+    function volumeMonthRowHtml(row, tag, opts) {
+      const options = opts || {};
+      const discrepant = !!options.discrepant;
+      const title = options.title || '';
+      const cls = discrepant ? ' class="volume-discrepancy"' : '';
+      const titleAttr = title ? ' title="' + escapeHtml(title) + '"' : '';
+      return '<' + tag + cls + titleAttr + '>' +
         '<td>' + escapeHtml(row.monthLabel) + '</td>' +
         '<td class="num">' + escapeHtml(intFmt(row.volume) || '0') + '</td>' +
         '<td class="num">' + escapeHtml(String(row.loads)) + '</td>' +
@@ -1325,17 +1367,35 @@
       const tbody = document.getElementById('volume-month-body');
       const tfoot = document.getElementById('volume-month-foot');
       const meta = document.getElementById('volume-modal-meta');
+      const legend = document.getElementById('volume-discrepancy-legend');
       const farms = selectedFarms();
       const farmLabel = farms.length === 1 ? farms[0] : (farms.length ? farms.join(' + ') : 'selected farms');
       if (!data.rows.length) {
         meta.textContent = 'No collection volume for the current farm and date filters.';
+        legend.hidden = true;
         tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No monthly volume for the current filters.</td></tr>';
         tfoot.innerHTML = '';
         return;
       }
+      let discrepancyCount = 0;
+      tbody.innerHTML = data.rows.map((row) => {
+        const stated = statementLitresForMonth(row.monthKey);
+        const discrepant = volumeDisagreesWithStatement(row.volume, stated);
+        if (discrepant) discrepancyCount += 1;
+        const delta = discrepant ? Math.round(Number(row.volume) - Number(stated)) : 0;
+        const title = discrepant
+          ? ('Collected ' + intFmt(row.volume) + ' L vs statement ' + intFmt(stated) +
+            ' L (Δ ' + (delta > 0 ? '+' : '') + intFmt(delta) + ' L)')
+          : (stated != null ? ('Matches milk statement (' + intFmt(stated) + ' L)') : '');
+        return volumeMonthRowHtml(row, 'tr', { discrepant, title });
+      }).join('');
+      legend.hidden = discrepancyCount === 0;
       meta.textContent = data.rows.length + ' month' + (data.rows.length === 1 ? '' : 's') +
-        ' for ' + farmLabel + ' in the current date range. Fat, protein and SCC are litres-weighted.';
-      tbody.innerHTML = data.rows.map((row) => volumeMonthRowHtml(row, 'tr')).join('');
+        ' for ' + farmLabel + ' in the current date range. Fat, protein and SCC are litres-weighted.' +
+        (discrepancyCount
+          ? (' ' + discrepancyCount + ' month' + (discrepancyCount === 1 ? '' : 's') +
+            ' disagree with the milk statement.')
+          : '');
       tfoot.innerHTML = volumeMonthRowHtml({
         monthLabel: 'Total',
         volume: data.totals.volume,
@@ -1956,6 +2016,7 @@
         rows = data.rows || [];
         unmatchedNml = data.unmatched_nml || [];
         trend = data.trend || {};
+        statementLitresByMonth = data.statement_litres_by_month || {};
         const summary = data.summary || {};
         document.getElementById('meta-line').textContent =
           rows.length + ' load' + (rows.length === 1 ? '' : 's') +

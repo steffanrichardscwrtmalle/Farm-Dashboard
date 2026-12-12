@@ -7,13 +7,16 @@ import datetime as dt
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from app.models import Base, MilkCollection
+from app.models import Base, MilkCollection, MilkStatement
 from app.services.haulier_collections import (
     MANUAL_SOURCE_FILE,
+    VOLUME_STATEMENT_LITRE_TOLERANCE,
     _build_trend,
     create_manual_collection,
     delete_manual_collection_day,
     get_manual_collection_day,
+    statement_litres_by_month,
+    volumes_disagree_with_statement,
 )
 from app.services.haulier_import import _dedupe_month_emails
 
@@ -1033,6 +1036,9 @@ def test_total_volume_widget_opens_monthly_breakdown() -> None:
     assert 'id="volume-month-table"' in template
     assert "computeMonthlyVolumeBreakdown" in template
     assert "Click for monthly breakdown" in template
+    assert "volumeDisagreesWithStatement" in template
+    assert "volume-discrepancy" in template
+    assert "VOLUME_STATEMENT_LITRE_TOLERANCE = 10" in template
 
     db = _session()
     db.add(
@@ -1094,6 +1100,7 @@ def test_total_volume_widget_opens_monthly_breakdown() -> None:
         by_month[key] = by_month.get(key, 0) + float(vol)
     assert by_month == {"2026-10": 22000.0, "2026-11": 15000.0}
     assert sum(by_month.values()) == cm["summary"]["total_volume"]
+    assert cm["statement_litres_by_month"] == {}
 
     gad = list_collections(
         db,
@@ -1102,6 +1109,100 @@ def test_total_volume_widget_opens_monthly_breakdown() -> None:
         date_to=dt.date(2026, 11, 30),
     )
     assert gad["summary"]["total_volume"] == 8000
+
+
+def test_volumes_disagree_with_statement_rule() -> None:
+    """Discrepancy = abs(collected − statement) > 10 L; missing statement never flags."""
+    assert VOLUME_STATEMENT_LITRE_TOLERANCE == 10
+    assert not volumes_disagree_with_statement(1000, None)
+    assert not volumes_disagree_with_statement(None, 1000)
+    assert not volumes_disagree_with_statement(1000, 1000)
+    assert not volumes_disagree_with_statement(1000, 1005)  # within 10 L
+    assert not volumes_disagree_with_statement(1000, 1010)
+    assert volumes_disagree_with_statement(1000, 1011)
+    assert volumes_disagree_with_statement(112575, 2859261)
+
+
+def test_statement_litres_by_month_farm_aware_and_complete_only() -> None:
+    """Only months with a statement for every selected farm are comparable."""
+    from app.services.haulier_collections import list_collections
+
+    db = _session()
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=dt.date(2026, 9, 25),
+            sample_id="039",
+            volume_litres=112575,
+            arrival_time=dt.time(6, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        MilkCollection(
+            farm="CM",
+            collection_date=dt.date(2026, 10, 5),
+            sample_id="101",
+            volume_litres=3027453,
+            arrival_time=dt.time(6, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        MilkCollection(
+            farm="GAD",
+            collection_date=dt.date(2026, 10, 5),
+            sample_id="201",
+            volume_litres=500000,
+            arrival_time=dt.time(7, 0),
+            source_file="haulier.xlsx",
+        )
+    )
+    db.add(
+        MilkStatement(
+            farm="CM",
+            statement_month=dt.date(2026, 9, 1),
+            litres_sold=2859261,
+        )
+    )
+    db.add(
+        MilkStatement(
+            farm="CM",
+            statement_month=dt.date(2026, 10, 1),
+            litres_sold=3027458,
+        )
+    )
+    # GAD October missing — multi-farm October must not be treated as complete.
+    db.commit()
+
+    cm_only = statement_litres_by_month(db, ["CM"])
+    assert cm_only == {"2026-09": 2859261, "2026-10": 3027458}
+
+    both = statement_litres_by_month(db, ["CM", "GAD"])
+    assert both == {}  # GAD October (and September) incomplete
+
+    db.add(
+        MilkStatement(
+            farm="GAD",
+            statement_month=dt.date(2026, 10, 1),
+            litres_sold=500000,
+        )
+    )
+    db.commit()
+    both = statement_litres_by_month(db, ["CM", "GAD"])
+    assert both == {"2026-10": 3527458}
+
+    payload = list_collections(
+        db,
+        farms=["CM"],
+        date_from=dt.date(2026, 9, 1),
+        date_to=dt.date(2026, 10, 31),
+    )
+    assert payload["statement_litres_by_month"]["2026-09"] == 2859261
+    assert volumes_disagree_with_statement(112575, payload["statement_litres_by_month"]["2026-09"])
+    assert not volumes_disagree_with_statement(
+        3027453, payload["statement_litres_by_month"]["2026-10"]
+    )
 
 
 def test_volume_and_per_cow_charts_break_on_missing_days() -> None:
