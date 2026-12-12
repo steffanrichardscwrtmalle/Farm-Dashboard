@@ -1365,6 +1365,24 @@
       return [...set].sort();
     }
 
+    // Expand sparse collection dates to every calendar day in the range so
+    // missing days stay blank on volume / milk-per-cow charts (no line fill).
+    function calendarDates(dates) {
+      if (!dates.length) return [];
+      const out = [];
+      // Noon avoids DST midnight skips when walking day-by-day.
+      const cur = new Date(dates[0] + 'T12:00:00');
+      const end = new Date(dates[dates.length - 1] + 'T12:00:00');
+      while (cur <= end) {
+        const y = cur.getFullYear();
+        const m = String(cur.getMonth() + 1).padStart(2, '0');
+        const d = String(cur.getDate()).padStart(2, '0');
+        out.push(y + '-' + m + '-' + d);
+        cur.setDate(cur.getDate() + 1);
+      }
+      return out;
+    }
+
     // Short rolling: blend of 6-day (even: balances CM 3/4-load alternation) and 7-day means.
     const ROLL_WINDOWS_SHORT = [6, 7];
     const ROLL_WINDOWS_30 = [30];
@@ -1585,10 +1603,14 @@
       charts[canvasId] = new Chart(canvas, configForSpec(chartSpecs[canvasId], false));
     }
 
-    function metricDatasets(metric, suffix, labels) {
+    function metricDatasets(metric, suffix, labels, opts) {
       const mode = smoothingMode;
       const smooth = mode !== 'raw';
       const tag = mode === 'avg' ? ' (rolling avg)' : mode === 'avg30' ? ' (30-day avg)' : '';
+      // Volume and milk/cow break on missing days; quality charts may still span.
+      const spanGaps = opts && Object.prototype.hasOwnProperty.call(opts, 'spanGaps')
+        ? !!opts.spanGaps
+        : true;
       return selectedFarms().map(farm => {
         const color = FARM_COLORS[farm] || '#555';
         return {
@@ -1598,7 +1620,7 @@
           backgroundColor: color,
           tension: smooth ? 0.35 : 0.25,
           showLine: true,
-          spanGaps: true,
+          spanGaps: spanGaps,
           pointRadius: smooth ? 0 : 2,
         };
       });
@@ -1609,16 +1631,19 @@
     let openModalCanvasId = null;
 
     function renderCharts() {
-      const labels = allDates();
+      const sparseLabels = allDates();
+      // Volume / milk-per-cow: full calendar so empty days are null gaps, not joins.
+      const volumeLabels = calendarDates(sparseLabels);
+      const noSpan = { spanGaps: false };
       const chartDefs = [
-        ['chart-volume', 'line', { datasets: metricDatasets('volume_litres', 'Volume', labels), labels }],
-        ['chart-per-cow', 'line', { datasets: metricDatasets('litres_per_cow', 'L/cow', labels), labels }],
-        ['chart-temp', 'line', { datasets: metricDatasets('temp_c', 'Temp', labels), labels }],
-        ['chart-butterfat', 'line', { datasets: metricDatasets('butterfat_pct', 'Butterfat', labels), labels }],
-        ['chart-protein', 'line', { datasets: metricDatasets('protein_pct', 'Protein', labels), labels }],
-        ['chart-urea', 'line', { datasets: metricDatasets('urea_pct', 'Urea', labels), labels }],
-        ['chart-scc', 'line', { datasets: metricDatasets('scc', 'SCC', labels), labels }],
-        ['chart-bactoscan', 'line', { datasets: metricDatasets('bactoscan', 'BactoScan', labels), labels }],
+        ['chart-volume', 'line', { datasets: metricDatasets('volume_litres', 'Volume', volumeLabels, noSpan), labels: volumeLabels }],
+        ['chart-per-cow', 'line', { datasets: metricDatasets('litres_per_cow', 'L/cow', volumeLabels, noSpan), labels: volumeLabels }],
+        ['chart-temp', 'line', { datasets: metricDatasets('temp_c', 'Temp', sparseLabels), labels: sparseLabels }],
+        ['chart-butterfat', 'line', { datasets: metricDatasets('butterfat_pct', 'Butterfat', sparseLabels), labels: sparseLabels }],
+        ['chart-protein', 'line', { datasets: metricDatasets('protein_pct', 'Protein', sparseLabels), labels: sparseLabels }],
+        ['chart-urea', 'line', { datasets: metricDatasets('urea_pct', 'Urea', sparseLabels), labels: sparseLabels }],
+        ['chart-scc', 'line', { datasets: metricDatasets('scc', 'SCC', sparseLabels), labels: sparseLabels }],
+        ['chart-bactoscan', 'line', { datasets: metricDatasets('bactoscan', 'BactoScan', sparseLabels), labels: sparseLabels }],
         ['chart-bacto-arrival', 'scatter', { datasets: bactoArrivalDatasets() }],
       ];
       let chartError = '';
