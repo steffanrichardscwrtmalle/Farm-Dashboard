@@ -78,32 +78,68 @@
       margin-top: 0.3rem;
     }
     .bacto-modal-meta { color: var(--muted); font-size: 0.8125rem; margin: 0 0 0.75rem; }
-    #bacto-driver-table, #ab-fail-table, #volume-month-table { width: 100%; border-collapse: collapse; }
+    #bacto-driver-table, #ab-fail-table { width: 100%; border-collapse: collapse; }
     #bacto-driver-table th, #bacto-driver-table td,
-    #ab-fail-table th, #ab-fail-table td,
-    #volume-month-table th, #volume-month-table td {
+    #ab-fail-table th, #ab-fail-table td {
       padding: 0.45rem 0.6rem;
       text-align: left;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
     #bacto-driver-table td.num, #bacto-driver-table th.num,
-    #ab-fail-table td.num, #ab-fail-table th.num,
-    #volume-month-table td.num, #volume-month-table th.num {
+    #ab-fail-table td.num, #ab-fail-table th.num {
       text-align: right;
       font-variant-numeric: tabular-nums;
     }
-    #bacto-driver-table thead th, #ab-fail-table thead th, #volume-month-table thead th {
+    #bacto-driver-table thead th, #ab-fail-table thead th {
       background: #1e3a5f;
       color: #fff;
       font-weight: 600;
       position: sticky;
       top: 0;
     }
-    #bacto-driver-table tfoot td, #volume-month-table tfoot td { font-weight: 700; background: #f3f4f6; }
+    #bacto-driver-table tfoot td { font-weight: 700; background: #f3f4f6; }
     #bacto-driver-table td.warn { color: #b45309; font-weight: 600; }
     #bacto-driver-table td.bad { color: #b91c1c; font-weight: 600; }
     #ab-fail-table tbody tr.nml-only td { color: var(--muted); }
+    /* Compact grid: clear cell borders + content-sized columns (no stretch). */
+    #volume-month-table {
+      width: max-content;
+      max-width: none;
+      border-collapse: collapse;
+      border: 1px solid #9aa4b2;
+      font-size: 0.8125rem;
+    }
+    #volume-month-table th, #volume-month-table td {
+      padding: 0.28rem 0.34rem;
+      text-align: left;
+      border: 1px solid #9aa4b2;
+      white-space: nowrap;
+      line-height: 1.25;
+    }
+    #volume-month-table td.num, #volume-month-table th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      padding-left: 0.4rem;
+      padding-right: 0.34rem;
+    }
+    #volume-month-table thead th {
+      background: #1e3a5f;
+      color: #fff;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      border-color: #6b7c93;
+      font-size: 0.75rem;
+      letter-spacing: 0.01em;
+      padding: 0.32rem 0.3rem;
+    }
+    #volume-month-table tfoot td {
+      font-weight: 700;
+      background: #f3f4f6;
+      border-top: 1px solid #9aa4b2;
+    }
     #volume-month-table tbody tr.volume-discrepancy td {
       background: #fff1f2;
       color: #b91c1c;
@@ -112,11 +148,16 @@
     #volume-month-table tbody tr.volume-discrepancy td.num {
       color: #b91c1c;
     }
-    /* Beat .chart-modal-body.bacto-modal-body (740px) so Statement/Diff fit on desktop. */
+    /* Fit Statement/Diff without forcing excess empty width. */
     .chart-modal-body.bacto-modal-body.volume-modal-body {
-      max-width: min(1080px, calc(100vw - 1.5rem));
+      max-width: min(960px, calc(100vw - 1.5rem));
     }
-    .volume-month-wrap { overflow: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+    .volume-month-wrap {
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      max-width: 100%;
+      border-radius: 4px;
+    }
     #volume-month-table th[title], #volume-month-table td[title] { cursor: help; }
     .volume-discrepancy-legend {
       color: #b91c1c;
