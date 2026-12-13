@@ -326,22 +326,53 @@
       font-size: 0.8125rem;
       margin: 0 0 0.5rem;
     }
-    .metric-filters-head {
-      display: flex;
+    button.filter-funnel {
+      display: inline-flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      margin-bottom: 0.45rem;
-    }
-    .metric-filters-head .section-label { margin-bottom: 0; }
-    .metric-filters-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
-    .metric-filters-actions button {
+      justify-content: center;
+      width: 2.25rem;
+      height: 2.25rem;
+      padding: 0;
       margin: 0;
-      min-height: 2.25rem;
-      padding: 0.35rem 0.65rem;
-      font-size: 0.8125rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #f3f4f6;
+      color: var(--muted);
+      cursor: pointer;
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
+    }
+    button.filter-funnel:hover { background: #e5e7eb; color: var(--text); }
+    button.filter-funnel.is-active { background: #dceaf7; border-color: #5a9fd4; color: #1e3a5f; }
+    button.filter-funnel.is-active:hover { background: #cfe4f4; color: #1e3a5f; }
+    button.filter-funnel:focus-visible {
+      outline: 2px solid #5a9fd4;
+      outline-offset: 1px;
+    }
+    button.filter-funnel svg { display: block; }
+    .filter-actions { display: flex; align-items: center; gap: 0.5rem; }
+    button.filter-clear {
+      margin: 0;
+      padding: 0 0.75rem;
+      height: 2.25rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+      color: #1e3a5f;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    button.filter-clear:hover { background: #f3f4f6; }
+    button.filter-clear:disabled { opacity: 0.45; cursor: default; background: #f3f4f6; color: var(--muted); }
+    .range-filter-panel {
+      margin-top: 0.65rem;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #f8fafc;
     }
     .metric-filters-grid {
       display: grid;
@@ -528,7 +559,8 @@
       }
       .detail-modal-head { flex-wrap: wrap; }
       .detail-modal-head button { min-height: 44px; min-width: 5rem; }
-      .metric-filters-actions button { min-height: 44px; }
+      button.filter-funnel { width: 2.75rem; height: 2.75rem; }
+      button.filter-clear { min-height: 2.75rem; height: 2.75rem; padding: 0 0.9rem; }
       .metric-filter-row input {
         min-height: 44px;
         font-size: 16px;
@@ -566,40 +598,47 @@
             <button type="button" class="slicer-btn stock-group-slicer-btn selected" data-value="beef" aria-pressed="true">Beef</button>
           </div>
         </div>
-        <div class="filter-section" id="metric-filters">
-          <div class="metric-filters-head">
-            <span class="section-label">Animal filters</span>
-            <div class="metric-filters-actions">
-              <button type="button" class="secondary small" id="metric-filters-reset">Clear</button>
-            </div>
+        <div class="filter-section" id="range-filter">
+          <div class="filter-actions">
+            <button type="button" class="filter-funnel" id="range-filter-btn" aria-expanded="false"
+              aria-controls="range-filter-panel"
+              aria-label="Age, lactation, DIM / AGED and value filters"
+              title="Age, lactation, DIM / AGED, £">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 5h18l-7 8v5l-4 2v-7L3 5z"/>
+              </svg>
+            </button>
+            <button type="button" class="filter-clear" id="range-filter-clear" disabled>Clear</button>
           </div>
-          <div class="metric-filters-grid">
-            <div class="metric-filter-block">
-              <span class="field-label">Age (months)</span>
-              <div class="metric-filter-row">
-                <label>Min <input type="number" id="filter-age-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
-                <label>Max <input type="number" id="filter-age-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+          <div id="range-filter-panel" class="range-filter-panel" hidden>
+            <div class="metric-filters-grid">
+              <div class="metric-filter-block">
+                <span class="field-label">Age (months)</span>
+                <div class="metric-filter-row">
+                  <label>Min <input type="number" id="filter-age-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                  <label>Max <input type="number" id="filter-age-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                </div>
               </div>
-            </div>
-            <div class="metric-filter-block">
-              <span class="field-label">Lact</span>
-              <div class="metric-filter-row">
-                <label>Min <input type="number" id="filter-lact-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
-                <label>Max <input type="number" id="filter-lact-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+              <div class="metric-filter-block">
+                <span class="field-label">Lact</span>
+                <div class="metric-filter-row">
+                  <label>Min <input type="number" id="filter-lact-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                  <label>Max <input type="number" id="filter-lact-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                </div>
               </div>
-            </div>
-            <div class="metric-filter-block">
-              <span class="field-label" id="filter-dim-label">DIM / AGED</span>
-              <div class="metric-filter-row">
-                <label>Min <input type="number" id="filter-dim-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
-                <label>Max <input type="number" id="filter-dim-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+              <div class="metric-filter-block">
+                <span class="field-label" id="filter-dim-label">DIM / AGED</span>
+                <div class="metric-filter-row">
+                  <label>Min <input type="number" id="filter-dim-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                  <label>Max <input type="number" id="filter-dim-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                </div>
               </div>
-            </div>
-            <div class="metric-filter-block">
-              <span class="field-label">£ value</span>
-              <div class="metric-filter-row">
-                <label>Min <input type="number" id="filter-value-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
-                <label>Max <input type="number" id="filter-value-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+              <div class="metric-filter-block">
+                <span class="field-label">£ value</span>
+                <div class="metric-filter-row">
+                  <label>Min <input type="number" id="filter-value-min" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                  <label>Max <input type="number" id="filter-value-max" min="0" step="1" inputmode="numeric" placeholder="Any"></label>
+                </div>
               </div>
             </div>
           </div>
@@ -900,11 +939,35 @@
       });
     }
 
+    function metricFiltersAreActive() {
+      return METRIC_RANGE_FIELDS.some(field =>
+        parseOptionalNumber(document.getElementById(field.minId).value) != null
+        || parseOptionalNumber(document.getElementById(field.maxId).value) != null
+      );
+    }
+
+    function syncRangeFilterChrome() {
+      const active = metricFiltersAreActive();
+      const funnel = document.getElementById("range-filter-btn");
+      const clearBtn = document.getElementById("range-filter-clear");
+      if (funnel) funnel.classList.toggle("is-active", active);
+      if (clearBtn) clearBtn.disabled = !active;
+    }
+
+    function setRangeFilterOpen(open) {
+      const panel = document.getElementById("range-filter-panel");
+      const funnel = document.getElementById("range-filter-btn");
+      if (!panel || !funnel) return;
+      panel.hidden = !open;
+      funnel.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
     function clearMetricFilters() {
       METRIC_RANGE_FIELDS.forEach(field => {
         document.getElementById(field.minId).value = "";
         document.getElementById(field.maxId).value = "";
       });
+      syncRangeFilterChrome();
       scheduleLoad();
     }
 
@@ -1467,11 +1530,21 @@
     METRIC_RANGE_FIELDS.forEach(field => {
       ["minId", "maxId"].forEach(which => {
         const el = document.getElementById(field[which]);
-        el.addEventListener("input", scheduleMetricFilterLoad);
-        el.addEventListener("change", scheduleMetricFilterLoad);
+        el.addEventListener("input", () => {
+          syncRangeFilterChrome();
+          scheduleMetricFilterLoad();
+        });
+        el.addEventListener("change", () => {
+          syncRangeFilterChrome();
+          scheduleMetricFilterLoad();
+        });
       });
     });
-    document.getElementById("metric-filters-reset").addEventListener("click", clearMetricFilters);
+    document.getElementById("range-filter-btn").addEventListener("click", () => {
+      const panel = document.getElementById("range-filter-panel");
+      setRangeFilterOpen(panel.hidden);
+    });
+    document.getElementById("range-filter-clear").addEventListener("click", clearMetricFilters);
 
     document.getElementById("fiscal-year-select").addEventListener("change", () => {
       fiscalYearInitialized = true;
@@ -1519,6 +1592,8 @@
     document.addEventListener("click", event => {
       const dropdown = document.getElementById("reason-dropdown");
       if (!dropdown.contains(event.target)) closeReasonPanel();
+      const rangeBox = document.getElementById("range-filter");
+      if (rangeBox && !rangeBox.contains(event.target)) setRangeFilterOpen(false);
     });
 
     bindMultiSlicers(".farm-slicer-btn");
@@ -1531,14 +1606,19 @@
       el.addEventListener("click", closeDetailModal);
     });
     document.addEventListener("keydown", event => {
-      if (event.key === "Escape" && !document.getElementById("detail-modal").hidden) {
+      if (event.key !== "Escape") return;
+      if (!document.getElementById("detail-modal").hidden) {
         closeDetailModal();
+        return;
       }
+      setRangeFilterOpen(false);
+      closeReasonPanel();
     });
     window.matchMedia("(max-width: 768px)").addEventListener("change", () => {
       if (cachedRows.length) renderTable(cachedRows, cachedCategories, cachedTotals);
     });
     syncMainDimFilterLabel();
+    syncRangeFilterChrome();
     loadReport();
   </script>
 {% endblock %}
