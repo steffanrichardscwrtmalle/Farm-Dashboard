@@ -329,17 +329,25 @@
     .detail-modal-table-wrap {
       overflow: auto;
       -webkit-overflow-scrolling: touch;
-      border: 1px solid var(--border);
-      border-radius: 8px;
+      border: none;
+      border-radius: 0;
       min-height: 0;
       flex: 1 1 auto;
     }
-    #detail-table { width: 100%; border-collapse: collapse; }
+    /* Match monthly volume modal: full cell gridlines. */
+    #detail-table {
+      width: max-content;
+      max-width: 100%;
+      border-collapse: collapse;
+      border: 1px solid #5b6572;
+      font-size: 0.8125rem;
+    }
     #detail-table th, #detail-table td {
-      padding: 0.45rem 0.55rem;
+      padding: 0.26rem 0.3rem;
       text-align: left;
       white-space: nowrap;
-      border-bottom: 1px solid var(--border);
+      border: 1px solid #5b6572;
+      line-height: 1.25;
       font-size: 0.8125rem;
     }
     #detail-table th {
@@ -349,6 +357,10 @@
       position: sticky;
       top: 0;
       z-index: 1;
+      border-color: #3d4f66;
+      font-size: 0.75rem;
+      letter-spacing: 0.01em;
+      padding: 0.3rem 0.28rem;
     }
     #detail-table thead th.sortable {
       cursor: pointer;
@@ -362,8 +374,12 @@
       font-size: 0.7em;
     }
     #detail-table thead th.sortable.sorted .sort-ind { opacity: 1; }
-    #detail-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
-    #detail-table tbody tr:last-child td { border-bottom: none; }
+    #detail-table td.num, #detail-table th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      padding-left: 0.36rem;
+      padding-right: 0.3rem;
+    }
     .detail-empty {
       padding: 1.25rem;
       color: var(--muted);
