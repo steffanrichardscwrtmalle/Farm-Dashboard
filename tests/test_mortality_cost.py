@@ -10,8 +10,10 @@ from app.models import Base, CowEvent
 from app.services.inventory_valuation import compute_value
 from app.services.mortality_cost import (
     BLANK_REASON_TOKEN,
+    age_months_from_days,
     build_mortality_cost_report,
     default_selected_reasons,
+    format_age_total_months,
     is_default_excluded_reason,
     list_mortality_line_detail,
     normalize_stock_groups,
@@ -364,9 +366,20 @@ def test_line_detail_lists_animals_for_month_category(db: Session) -> None:
     assert animal["reason"] == "SMALL"
     assert animal["event_date"] == "2026-04-08"
     assert animal["age_days"] == 365
+    assert animal["age_months"] == 12
+    assert animal["age"] == "12m"
     assert animal["lact"] == 0
     assert animal["dim"] is None
     assert animal["value"] == compute_value(0, "Youngstock", 365)
+
+
+def test_format_age_total_months_converts_years() -> None:
+    # 1y 10m via days//365 and remainder//30 → 22 months total
+    age_days = 365 + (10 * 30)
+    assert age_months_from_days(age_days) == 22
+    assert format_age_total_months(age_days) == "22m"
+    assert format_age_total_months(90) == "3m"
+    assert format_age_total_months(None) == "—"
 
 
 def test_line_detail_includes_death_date_reason_dim(db: Session) -> None:
@@ -400,4 +413,6 @@ def test_line_detail_includes_death_date_reason_dim(db: Session) -> None:
     assert animal["lact"] == 3
     assert animal["dim"] == 146
     assert animal["value"] == 1800.0
-    assert animal["age"] != "—"
+    assert animal["age"].endswith("m")
+    assert animal["age_months"] == animal["age_days"] // 30
+    assert animal["age"] == f"{animal['age_months']}m"

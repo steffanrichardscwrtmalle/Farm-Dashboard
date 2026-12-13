@@ -350,6 +350,18 @@
       top: 0;
       z-index: 1;
     }
+    #detail-table thead th.sortable {
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    #detail-table thead th.sortable:hover { background: #274b73; }
+    #detail-table thead th.sortable .sort-ind {
+      margin-left: 0.25rem;
+      opacity: 0.7;
+      font-size: 0.7em;
+    }
+    #detail-table thead th.sortable.sorted .sort-ind { opacity: 1; }
     #detail-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
     #detail-table tbody tr:last-child td { border-bottom: none; }
     .detail-empty {
@@ -544,7 +556,7 @@
       <p class="detail-modal-meta" id="detail-modal-meta"></p>
       <div class="detail-modal-table-wrap" id="detail-modal-table-wrap">
         <table id="detail-table">
-          <thead>
+          <thead id="detail-table-head">
             <tr>
               <th>ID</th>
               <th>Farm</th>
@@ -1078,16 +1090,82 @@
       loadTimer = setTimeout(loadReport, 80);
     }
 
+    let detailAnimals = [];
+    let detailSortKey = "age_months";
+    let detailSortDir = "asc";
+
+    const DETAIL_SORT_COLUMNS = [
+      { key: "cow_id", label: "ID" },
+      { key: "farm", label: "Farm" },
+      { key: "event_date", label: "Death date" },
+      { key: "reason", label: "Reason" },
+      { key: "age_months", label: "Age" },
+      { key: "lact", label: "Lact" },
+      { key: "dim", label: "DIM" },
+      { key: "value", label: "£" },
+    ];
+
     function closeDetailModal() {
       document.getElementById("detail-modal").hidden = true;
     }
 
-    function renderDetailAnimals(data) {
+    function detailSortIndicator(key) {
+      if (detailSortKey !== key) return `<span class="sort-ind" aria-hidden="true">↕</span>`;
+      return `<span class="sort-ind" aria-hidden="true">${detailSortDir === "asc" ? "▲" : "▼"}</span>`;
+    }
+
+    function detailSortableHeader(key, label) {
+      const sortedClass = detailSortKey === key ? " sorted" : "";
+      const ariaSort = detailSortKey === key
+        ? (detailSortDir === "asc" ? "ascending" : "descending")
+        : "none";
+      return `<th class="sortable${sortedClass}" data-sort-key="${escapeHtml(key)}" aria-sort="${ariaSort}" title="Sort by ${escapeHtml(label)}">${escapeHtml(label)}${detailSortIndicator(key)}</th>`;
+    }
+
+    function compareDetailValues(a, b) {
+      const aEmpty = a == null || a === "" || a === "—";
+      const bEmpty = b == null || b === "" || b === "—";
+      if (aEmpty && bEmpty) return 0;
+      if (aEmpty) return 1;
+      if (bEmpty) return -1;
+      if (typeof a === "number" && typeof b === "number") return a - b;
+      return String(a).localeCompare(String(b), "en-GB", { numeric: true, sensitivity: "base" });
+    }
+
+    function getSortedDetailAnimals() {
+      if (!detailSortKey) return detailAnimals;
+      const keyed = detailSortKey;
+      const direction = detailSortDir === "desc" ? -1 : 1;
+      return [...detailAnimals].sort((left, right) => {
+        return compareDetailValues(left[keyed], right[keyed]) * direction;
+      });
+    }
+
+    function renderDetailTableHead() {
+      document.getElementById("detail-table-head").innerHTML = `<tr>${
+        DETAIL_SORT_COLUMNS.map(col => detailSortableHeader(col.key, col.label)).join("")
+      }</tr>`;
+      document.querySelectorAll("#detail-table-head th.sortable").forEach(th => {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sortKey;
+          if (!key) return;
+          if (detailSortKey === key) {
+            detailSortDir = detailSortDir === "asc" ? "desc" : "asc";
+          } else {
+            detailSortKey = key;
+            detailSortDir = "asc";
+          }
+          renderDetailAnimals();
+        });
+      });
+    }
+
+    function renderDetailAnimals() {
       const body = document.getElementById("detail-table-body");
       const cards = document.getElementById("detail-cards");
       const empty = document.getElementById("detail-empty");
       const table = document.getElementById("detail-table");
-      const animals = data.animals || [];
+      const animals = getSortedDetailAnimals();
       if (!animals.length) {
         table.hidden = true;
         cards.innerHTML = "";
@@ -1098,13 +1176,14 @@
       }
       empty.hidden = true;
       table.hidden = false;
+      renderDetailTableHead();
       body.innerHTML = animals.map(animal => `
         <tr>
           <td>${escapeHtml(animal.cow_id)}</td>
           <td>${escapeHtml(animal.farm)}</td>
           <td>${escapeHtml(formatDisplayDate(animal.event_date))}</td>
           <td>${escapeHtml(animal.reason)}</td>
-          <td>${escapeHtml(animal.age)}</td>
+          <td class="num" data-age-months="${animal.age_months == null ? "" : animal.age_months}">${escapeHtml(animal.age)}</td>
           <td class="num">${animal.lact == null ? "—" : formatCount(animal.lact)}</td>
           <td class="num">${animal.dim == null ? "—" : formatCount(animal.dim)}</td>
           <td class="num">${formatMoney(animal.value)}</td>
@@ -1139,6 +1218,9 @@
         : formatMonthLabel(monthDate);
       title.textContent = `${monthLabel} · ${label}`;
       meta.textContent = "Loading animals…";
+      detailAnimals = [];
+      detailSortKey = "age_months";
+      detailSortDir = "asc";
       document.getElementById("detail-table").hidden = true;
       document.getElementById("detail-cards").innerHTML = "";
       document.getElementById("detail-empty").hidden = true;
@@ -1154,7 +1236,8 @@
         if (!res.ok) throw new Error("detail failed");
         const data = await res.json();
         meta.textContent = `${formatCount(data.deaths)} death${data.deaths === 1 ? "" : "s"} · ${formatMoney(data.cost)}`;
-        renderDetailAnimals(data);
+        detailAnimals = data.animals || [];
+        renderDetailAnimals();
       } catch (err) {
         meta.textContent = "Failed to load animal details.";
         document.getElementById("detail-table").hidden = true;

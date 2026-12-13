@@ -15,7 +15,6 @@ from app.services.events_common import (
     _iter_month_starts,
     normalize_farms,
 )
-from app.services.cattle_sales import format_age_years_months
 from app.services.inventory_valuation import METHODOLOGY_SUMMARY, compute_value
 from app.services.stock_group import (
     stock_group_from_event_fields,
@@ -232,6 +231,21 @@ def _format_dim(dim: float | int | None) -> int | None:
         return None
 
 
+def age_months_from_days(age_days: int | None) -> int | None:
+    """Whole months at death (days // 30), same basis as Fallen Stock."""
+    if age_days is None or age_days < 0:
+        return None
+    return age_days // 30
+
+
+def format_age_total_months(age_days: int | None) -> str:
+    """Display age as total months only, e.g. 1y 10m → 22m."""
+    months = age_months_from_days(age_days)
+    if months is None:
+        return "—"
+    return f"{months}m"
+
+
 def _animal_detail_row(
     *,
     event_date: dt.date,
@@ -257,6 +271,7 @@ def _animal_detail_row(
     else:
         raw_days = (event_date - bdat).days
         age_days = raw_days if raw_days >= 0 else None
+    age_months = age_months_from_days(age_days)
     reason_key = reason_key_from_remark(remark)
     try:
         lact_int = None if lact is None else int(lact)
@@ -270,7 +285,8 @@ def _animal_detail_row(
         "reason": reason_label(reason_key),
         "reason_key": reason_key,
         "age_days": age_days,
-        "age": format_age_years_months(age_days) or "—",
+        "age_months": age_months,
+        "age": format_age_total_months(age_days),
         "lact": lact_int,
         "dim": _format_dim(dim),
         "stock_group": stock_group,
