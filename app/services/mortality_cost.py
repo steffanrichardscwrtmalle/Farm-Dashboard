@@ -140,13 +140,13 @@ def _death_base_query(selected_farms: list[str], *, detail: bool = False):
         CowEvent.gndr,
         CowEvent.bdat,
         CowEvent.remark,
+        CowEvent.dim,  # needed for DIM / AGED metric filters on the main report
     ]
     if detail:
         columns.extend(
             [
                 CowEvent.cow_id,
                 CowEvent.etag,
-                CowEvent.dim,
             ]
         )
     return (
@@ -154,6 +154,104 @@ def _death_base_query(selected_farms: list[str], *, detail: bool = False):
         .where(_died_event_clause())
         .where(CowEvent.event_date.isnot(None))
         .where(CowEvent.farm.in_(selected_farms))
+    )
+
+
+def _parse_optional_int(value: int | float | str | None) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_optional_float(value: int | float | str | None) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed != parsed:  # NaN
+        return None
+    return parsed
+
+
+def normalize_metric_range_filters(
+    *,
+    age_months_min: int | float | str | None = None,
+    age_months_max: int | float | str | None = None,
+    lact_min: int | float | str | None = None,
+    lact_max: int | float | str | None = None,
+    dim_min: int | float | str | None = None,
+    dim_max: int | float | str | None = None,
+    value_min: int | float | str | None = None,
+    value_max: int | float | str | None = None,
+) -> dict[str, int | float | None]:
+    """Normalize optional min/max metric filters; swap inverted bounds."""
+    pairs = {
+        "age_months": (
+            _parse_optional_int(age_months_min),
+            _parse_optional_int(age_months_max),
+        ),
+        "lact": (_parse_optional_int(lact_min), _parse_optional_int(lact_max)),
+        "dim": (_parse_optional_int(dim_min), _parse_optional_int(dim_max)),
+        "value": (
+            _parse_optional_float(value_min),
+            _parse_optional_float(value_max),
+        ),
+    }
+    out: dict[str, int | float | None] = {}
+    for key, (lo, hi) in pairs.items():
+        if lo is not None and hi is not None and lo > hi:
+            lo, hi = hi, lo
+        out[f"{key}_min"] = lo
+        out[f"{key}_max"] = hi
+    return out
+
+
+def metric_filters_active(filters: dict[str, int | float | None] | None) -> bool:
+    if not filters:
+        return False
+    return any(filters.get(key) is not None for key in filters)
+
+
+def _in_metric_range(
+    value: int | float | None,
+    lo: int | float | None,
+    hi: int | float | None,
+) -> bool:
+    if lo is None and hi is None:
+        return True
+    if value is None:
+        return False
+    if lo is not None and value < lo:
+        return False
+    if hi is not None and value > hi:
+        return False
+    return True
+
+
+def matches_metric_filters(
+    *,
+    age_months: int | None,
+    lact: int | None,
+    dim: int | None,
+    value: float | None,
+    filters: dict[str, int | float | None] | None,
+) -> bool:
+    """True when animal metrics fall within optional main-page range filters."""
+    if not metric_filters_active(filters):
+        return True
+    assert filters is not None
+    return (
+        _in_metric_range(
+            age_months, filters.get("age_months_min"), filters.get("age_months_max")
+        )
+        and _in_metric_range(lact, filters.get("lact_min"), filters.get("lact_max"))
+        and _in_metric_range(dim, filters.get("dim_min"), filters.get("dim_max"))
+        and _in_metric_range(value, filters.get("value_min"), filters.get("value_max"))
     )
 
 
@@ -406,11 +504,29 @@ def build_mortality_cost_report(
     month_from: dt.date | None = None,
     month_to: dt.date | None = None,
     fiscal_year: int | None = None,
+    age_months_min: int | float | str | None = None,
+    age_months_max: int | float | str | None = None,
+    lact_min: int | float | str | None = None,
+    lact_max: int | float | str | None = None,
+    dim_min: int | float | str | None = None,
+    dim_max: int | float | str | None = None,
+    value_min: int | float | str | None = None,
+    value_max: int | float | str | None = None,
 ) -> dict[str, Any]:
     selected_farms = normalize_farms(farms)
     selected_groups = normalize_stock_groups(stock_groups)
     group_set = set(selected_groups)
     requested_reasons = normalize_reason_keys(reasons)
+    metric_filters = normalize_metric_range_filters(
+        age_months_min=age_months_min,
+        age_months_max=age_months_max,
+        lact_min=lact_min,
+        lact_max=lact_max,
+        dim_min=dim_min,
+        dim_max=dim_max,
+        value_min=value_min,
+        value_max=value_max,
+    )
 
     empty: dict[str, Any] = {
         "rows": [],
@@ -421,6 +537,7 @@ def build_mortality_cost_report(
         "selected_fiscal_year": fiscal_year,
         "reason_options": [],
         "selected_reasons": [],
+        "metric_filters": metric_filters,
         "totals": {
             "deaths": 0,
             "cost": 0.0,
@@ -483,18 +600,33 @@ def build_mortality_cost_report(
 
     # Pivot: month_start → category → {deaths, cost}
     pivot: dict[dt.date, dict[str, dict[str, float | int]]] = {}
-    for event_date, _farm, lact, cbrd, gndr, bdat, _remark in db.execute(query).all():
+    for event_date, _farm, lact, cbrd, gndr, bdat, _remark, dim in db.execute(query).all():
         if event_date is None:
             continue
-        stock_group, _category, value = value_at_death(
+        metrics = _animal_detail_row(
+            event_date=event_date,
+            farm=_farm or "",
             lact=lact,
             cbrd=cbrd,
             gndr=gndr,
             bdat=bdat,
-            event_date=event_date,
+            remark=_remark,
+            cow_id=None,
+            etag=None,
+            dim=dim,
         )
+        stock_group = metrics["stock_group"]
         if stock_group not in group_set:
             continue
+        if not matches_metric_filters(
+            age_months=metrics["age_months"],
+            lact=metrics["lact"],
+            dim=metrics["dim"],
+            value=metrics["value"],
+            filters=metric_filters,
+        ):
+            continue
+        value = float(metrics["value"])
         month_key = _month_start(event_date)
         month_bucket = pivot.setdefault(
             month_key,
@@ -547,6 +679,7 @@ def build_mortality_cost_report(
         "selected_fiscal_year": fiscal_year,
         "reason_options": empty["reason_options"],
         "selected_reasons": selected_reasons,
+        "metric_filters": metric_filters,
         "totals": {
             "deaths": total_deaths,
             "cost": round(total_cost, 0),
@@ -566,12 +699,30 @@ def list_mortality_line_detail(
     month_from: dt.date | None = None,
     month_to: dt.date | None = None,
     fiscal_year: int | None = None,
+    age_months_min: int | float | str | None = None,
+    age_months_max: int | float | str | None = None,
+    lact_min: int | float | str | None = None,
+    lact_max: int | float | str | None = None,
+    dim_min: int | float | str | None = None,
+    dim_max: int | float | str | None = None,
+    value_min: int | float | str | None = None,
+    value_max: int | float | str | None = None,
 ) -> dict[str, Any]:
     """Animals contributing to one month × category cell under current filters."""
     selected_farms = normalize_farms(farms)
     selected_groups = normalize_stock_groups([stock_group])
     target_group = selected_groups[0]
     requested_reasons = normalize_reason_keys(reasons)
+    metric_filters = normalize_metric_range_filters(
+        age_months_min=age_months_min,
+        age_months_max=age_months_max,
+        lact_min=lact_min,
+        lact_max=lact_max,
+        dim_min=dim_min,
+        dim_max=dim_max,
+        value_min=value_min,
+        value_max=value_max,
+    )
     month_key = _month_start(month_start)
     month_end = _last_day_of_month(month_key)
     event_month = month_key.strftime("%b-%y")
@@ -586,6 +737,7 @@ def list_mortality_line_detail(
         "deaths": 0,
         "cost": 0.0,
         "selected_reasons": [],
+        "metric_filters": metric_filters,
     }
 
     if not selected_farms:
@@ -642,9 +794,9 @@ def list_mortality_line_detail(
         gndr,
         bdat,
         remark,
+        dim,
         cow_id,
         etag,
-        dim,
     ) in db.execute(query).all():
         if event_date is None:
             continue
@@ -662,6 +814,14 @@ def list_mortality_line_detail(
         )
         if row["stock_group"] != target_group:
             continue
+        if not matches_metric_filters(
+            age_months=row["age_months"],
+            lact=row["lact"],
+            dim=row["dim"],
+            value=row["value"],
+            filters=metric_filters,
+        ):
+            continue
         animals.append(row)
         total_cost += float(row["value"])
 
@@ -674,4 +834,5 @@ def list_mortality_line_detail(
         "deaths": len(animals),
         "cost": round(total_cost, 0),
         "selected_reasons": selected_reasons,
+        "metric_filters": metric_filters,
     }

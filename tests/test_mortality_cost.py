@@ -16,6 +16,8 @@ from app.services.mortality_cost import (
     format_age_total_months,
     is_default_excluded_reason,
     list_mortality_line_detail,
+    matches_metric_filters,
+    normalize_metric_range_filters,
     normalize_stock_groups,
     value_at_death,
 )
@@ -447,3 +449,110 @@ def test_line_detail_beef_dim_is_aged_days(db: Session) -> None:
     animal = detail["animals"][0]
     assert animal["dim_kind"] == "aged"
     assert animal["dim"] == animal["age_days"] == 180
+
+
+def test_normalize_metric_range_filters_swaps_inverted_bounds() -> None:
+    filters = normalize_metric_range_filters(
+        age_months_min=20,
+        age_months_max=5,
+        value_min="100",
+        value_max="50",
+    )
+    assert filters["age_months_min"] == 5
+    assert filters["age_months_max"] == 20
+    assert filters["value_min"] == 50.0
+    assert filters["value_max"] == 100.0
+
+
+def test_matches_metric_filters_null_excluded_when_active() -> None:
+    filters = normalize_metric_range_filters(age_months_min=1, age_months_max=12)
+    assert matches_metric_filters(
+        age_months=6, lact=0, dim=100, value=200.0, filters=filters
+    )
+    assert not matches_metric_filters(
+        age_months=None, lact=0, dim=100, value=200.0, filters=filters
+    )
+
+
+def test_metric_filters_affect_report_and_detail(db: Session) -> None:
+    db.add_all(
+        [
+            _died(
+                farm="CM",
+                cow_id="301",
+                event_date=dt.date(2026, 6, 10),
+                lact=1,
+                bdat=dt.date(2024, 6, 10),  # ~24 months
+                remark="NATURAL",
+                dim=80,
+            ),
+            _died(
+                farm="CM",
+                cow_id="302",
+                event_date=dt.date(2026, 6, 12),
+                lact=3,
+                bdat=dt.date(2019, 1, 1),  # older
+                remark="NATURAL",
+                dim=200,
+            ),
+            _died(
+                farm="CM",
+                cow_id="303",
+                event_date=dt.date(2026, 6, 14),
+                lact=0,
+                bdat=dt.date(2025, 12, 14),  # youngstock ~6 months
+                cbrd=40,
+                gndr="F",
+                remark="SMALL",
+            ),
+        ]
+    )
+    db.commit()
+
+    report = build_mortality_cost_report(
+        db,
+        farms=["CM"],
+        stock_groups=["cows", "youngstock"],
+        reasons=["NATURAL", "SMALL"],
+        month_from=dt.date(2026, 6, 1),
+        month_to=dt.date(2026, 6, 30),
+        lact_min=1,
+        lact_max=2,
+        dim_min=50,
+        dim_max=100,
+    )
+    assert report["totals"]["deaths"] == 1
+    assert report["totals"]["by_category"]["cows"]["deaths"] == 1
+    assert report["totals"]["by_category"]["youngstock"]["deaths"] == 0
+    assert report["metric_filters"]["lact_min"] == 1
+    assert report["metric_filters"]["dim_max"] == 100
+
+    detail = list_mortality_line_detail(
+        db,
+        month_start=dt.date(2026, 6, 1),
+        stock_group="cows",
+        farms=["CM"],
+        reasons=["NATURAL", "SMALL"],
+        month_from=dt.date(2026, 6, 1),
+        month_to=dt.date(2026, 6, 30),
+        lact_min=1,
+        lact_max=2,
+        dim_min=50,
+        dim_max=100,
+    )
+    assert detail["deaths"] == 1
+    assert detail["animals"][0]["cow_id"] == "301"
+
+    aged_detail = list_mortality_line_detail(
+        db,
+        month_start=dt.date(2026, 6, 1),
+        stock_group="youngstock",
+        farms=["CM"],
+        reasons=["NATURAL", "SMALL"],
+        month_from=dt.date(2026, 6, 1),
+        month_to=dt.date(2026, 6, 30),
+        dim_min=100,  # AGED days for youngstock (~182) should match
+    )
+    assert aged_detail["deaths"] == 1
+    assert aged_detail["animals"][0]["cow_id"] == "303"
+    assert aged_detail["animals"][0]["dim_kind"] == "aged"

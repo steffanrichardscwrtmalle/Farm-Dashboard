@@ -186,6 +186,14 @@ def api_mortality_cost(
     month_from: dt.date | None = Query(None),
     month_to: dt.date | None = Query(None),
     fiscal_year: int | None = Query(None),
+    age_months_min: int | None = Query(None),
+    age_months_max: int | None = Query(None),
+    lact_min: int | None = Query(None),
+    lact_max: int | None = Query(None),
+    dim_min: int | None = Query(None),
+    dim_max: int | None = Query(None),
+    value_min: float | None = Query(None),
+    value_max: float | None = Query(None),
     db: Session = Depends(get_db),
     _user: User = Depends(require_page(PAGE_OFFICE_ADMIN)),
 ):
@@ -197,6 +205,14 @@ def api_mortality_cost(
         month_from=month_from,
         month_to=month_to,
         fiscal_year=fiscal_year,
+        age_months_min=age_months_min,
+        age_months_max=age_months_max,
+        lact_min=lact_min,
+        lact_max=lact_max,
+        dim_min=dim_min,
+        dim_max=dim_max,
+        value_min=value_min,
+        value_max=value_max,
     )
 
 
@@ -209,6 +225,14 @@ def api_mortality_cost_detail(
     month_from: dt.date | None = Query(None),
     month_to: dt.date | None = Query(None),
     fiscal_year: int | None = Query(None),
+    age_months_min: int | None = Query(None),
+    age_months_max: int | None = Query(None),
+    lact_min: int | None = Query(None),
+    lact_max: int | None = Query(None),
+    dim_min: int | None = Query(None),
+    dim_max: int | None = Query(None),
+    value_min: float | None = Query(None),
+    value_max: float | None = Query(None),
     db: Session = Depends(get_db),
     _user: User = Depends(require_page(PAGE_OFFICE_ADMIN)),
 ):
@@ -221,6 +245,14 @@ def api_mortality_cost_detail(
         month_from=month_from,
         month_to=month_to,
         fiscal_year=fiscal_year,
+        age_months_min=age_months_min,
+        age_months_max=age_months_max,
+        lact_min=lact_min,
+        lact_max=lact_max,
+        dim_min=dim_min,
+        dim_max=dim_max,
+        value_min=value_min,
+        value_max=value_max,
     )
 
 
