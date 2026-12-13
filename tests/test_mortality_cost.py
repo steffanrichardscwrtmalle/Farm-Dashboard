@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -556,3 +557,30 @@ def test_metric_filters_affect_report_and_detail(db: Session) -> None:
     assert aged_detail["deaths"] == 1
     assert aged_detail["animals"][0]["cow_id"] == "303"
     assert aged_detail["animals"][0]["dim_kind"] == "aged"
+
+
+def test_mortality_cost_page_hides_metric_filters_behind_icon() -> None:
+    page = (
+        Path(__file__).resolve().parents[1]
+        / "templates"
+        / "office_admin"
+        / "mortality_cost.html"
+    ).read_text(encoding="utf-8")
+    category_at = page.index('aria-label="Category"')
+    funnel_at = page.index('id="range-filter-btn"')
+    reason_at = page.index('id="reason-dropdown"')
+    modal_at = page.index('id="detail-modal"')
+    assert category_at < funnel_at < reason_at < modal_at
+    assert 'class="filter-funnel"' in page
+    assert 'id="range-filter-panel" class="range-filter-panel" hidden' in page
+    assert 'id="filter-age-min"' in page
+    assert 'id="filter-lact-min"' in page
+    assert 'id="filter-dim-min"' in page
+    assert 'id="filter-value-min"' in page
+    assert 'id="range-filter-clear"' in page
+    modal = page[modal_at:page.index("{% endblock %}", modal_at)]
+    assert 'id="filter-age-min"' not in modal
+    assert "range-filter-btn" not in modal
+    assert "filter-funnel" not in modal
+    assert "Animal filters" not in page
+    assert 'id="metric-filters-reset"' not in page
