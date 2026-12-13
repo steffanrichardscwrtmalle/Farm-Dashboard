@@ -369,7 +369,8 @@ def test_line_detail_lists_animals_for_month_category(db: Session) -> None:
     assert animal["age_months"] == 12
     assert animal["age"] == "12m"
     assert animal["lact"] == 0
-    assert animal["dim"] is None
+    assert animal["dim"] == 365  # AGED days for youngstock
+    assert animal["dim_kind"] == "aged"
     assert animal["value"] == compute_value(0, "Youngstock", 365)
 
 
@@ -412,7 +413,37 @@ def test_line_detail_includes_death_date_reason_dim(db: Session) -> None:
     assert animal["reason"] == "NATURAL"
     assert animal["lact"] == 3
     assert animal["dim"] == 146
+    assert animal["dim_kind"] == "dim"
     assert animal["value"] == 1800.0
     assert animal["age"].endswith("m")
     assert animal["age_months"] == animal["age_days"] // 30
     assert animal["age"] == f"{animal['age_months']}m"
+
+
+def test_line_detail_beef_dim_is_aged_days(db: Session) -> None:
+    db.add(
+        _died(
+            farm="GAD",
+            cow_id="77",
+            event_date=dt.date(2026, 4, 20),
+            lact=0,
+            bdat=dt.date(2025, 10, 22),
+            cbrd=200,
+            gndr="M",
+            remark="NATURAL",
+            dim=999,  # lactation DIM ignored for beef
+        )
+    )
+    db.commit()
+    detail = list_mortality_line_detail(
+        db,
+        month_start=dt.date(2026, 4, 1),
+        stock_group="beef",
+        farms=["GAD"],
+        reasons=["NATURAL"],
+        month_from=dt.date(2026, 4, 1),
+        month_to=dt.date(2026, 4, 30),
+    )
+    animal = detail["animals"][0]
+    assert animal["dim_kind"] == "aged"
+    assert animal["dim"] == animal["age_days"] == 180

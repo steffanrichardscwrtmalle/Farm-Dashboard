@@ -324,7 +324,73 @@
     .detail-modal-meta {
       color: var(--muted);
       font-size: 0.8125rem;
+      margin: 0 0 0.5rem;
+    }
+    .detail-filters {
       margin: 0 0 0.75rem;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #f8fafc;
+    }
+    .detail-filters-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .detail-filters-head .section-label {
+      margin: 0;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .detail-filters-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
+    .detail-filters-actions button {
+      margin: 0;
+      min-height: 2.25rem;
+      padding: 0.35rem 0.65rem;
+      font-size: 0.8125rem;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .detail-filters-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+      gap: 0.55rem 0.75rem;
+    }
+    .detail-filter-block .field-label {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      margin-bottom: 0.2rem;
+    }
+    .detail-filter-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.35rem;
+    }
+    .detail-filter-row label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin: 0;
+    }
+    .detail-filter-row input {
+      width: 100%;
+      margin: 0;
+      min-height: 2.25rem;
+      padding: 0.3rem 0.4rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.875rem;
+      box-sizing: border-box;
     }
     .detail-modal-table-wrap {
       overflow: auto;
@@ -474,6 +540,13 @@
       }
       .detail-modal-head { flex-wrap: wrap; }
       .detail-modal-head button { min-height: 44px; min-width: 5rem; }
+      .detail-filters { padding: 0.75rem; }
+      .detail-filters-actions button { min-height: 44px; }
+      .detail-filter-row input {
+        min-height: 44px;
+        font-size: 16px;
+      }
+      .detail-filters-grid { grid-template-columns: 1fr 1fr; }
       .detail-modal-table-wrap {
         overflow: visible;
         border: none;
@@ -570,6 +643,44 @@
         <button type="button" class="secondary small" data-close-detail="1">Close</button>
       </div>
       <p class="detail-modal-meta" id="detail-modal-meta"></p>
+      <div class="detail-filters" id="detail-filters" hidden>
+        <div class="detail-filters-head">
+          <span class="section-label">Filters</span>
+          <div class="detail-filters-actions">
+            <button type="button" class="secondary small" id="detail-filters-reset">Reset</button>
+          </div>
+        </div>
+        <div class="detail-filters-grid">
+          <div class="detail-filter-block">
+            <span class="field-label">Age (months)</span>
+            <div class="detail-filter-row">
+              <label>Min <input type="number" id="detail-age-min" min="0" step="1" inputmode="numeric"></label>
+              <label>Max <input type="number" id="detail-age-max" min="0" step="1" inputmode="numeric"></label>
+            </div>
+          </div>
+          <div class="detail-filter-block">
+            <span class="field-label">Lact</span>
+            <div class="detail-filter-row">
+              <label>Min <input type="number" id="detail-lact-min" min="0" step="1" inputmode="numeric"></label>
+              <label>Max <input type="number" id="detail-lact-max" min="0" step="1" inputmode="numeric"></label>
+            </div>
+          </div>
+          <div class="detail-filter-block">
+            <span class="field-label" id="detail-dim-filter-label">DIM</span>
+            <div class="detail-filter-row">
+              <label>Min <input type="number" id="detail-dim-min" min="0" step="1" inputmode="numeric"></label>
+              <label>Max <input type="number" id="detail-dim-max" min="0" step="1" inputmode="numeric"></label>
+            </div>
+          </div>
+          <div class="detail-filter-block">
+            <span class="field-label">£ value</span>
+            <div class="detail-filter-row">
+              <label>Min <input type="number" id="detail-value-min" min="0" step="1" inputmode="numeric"></label>
+              <label>Max <input type="number" id="detail-value-max" min="0" step="1" inputmode="numeric"></label>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="detail-modal-table-wrap" id="detail-modal-table-wrap">
         <table id="detail-table">
           <thead id="detail-table-head">
@@ -601,6 +712,7 @@
     let monthList = [];
     let loadTimer = null;
     let initialBoundsSynced = false;
+    let fiscalYearInitialized = false;
     let reasonsInitialized = false;
     let selectedReasonValues = [];
     let cachedRows = [];
@@ -791,9 +903,17 @@
 
     function renderFiscalYearOptions(options, selectedValue) {
       const select = document.getElementById("fiscal-year-select");
-      const current = selectedValue || select.value;
+      const years = options || [];
+      // Prefer explicit selection, then current UI value once initialized,
+      // else default to the most recent FY (options are desc).
+      let current = selectedValue != null && selectedValue !== ""
+        ? String(selectedValue)
+        : (fiscalYearInitialized ? select.value : "");
+      if (!fiscalYearInitialized && !current && years.length) {
+        current = String(years[0]);
+      }
       select.innerHTML = '<option value="">All</option>';
-      (options || []).forEach(year => {
+      years.forEach(year => {
         const opt = document.createElement("option");
         opt.value = String(year);
         opt.textContent = String(year);
@@ -804,6 +924,9 @@
       } else {
         select.value = "";
       }
+      const newlyDefaulted = !fiscalYearInitialized && select.value !== "";
+      fiscalYearInitialized = true;
+      return newlyDefaulted;
     }
 
     function formatCount(n) {
@@ -1067,9 +1190,17 @@
         const res = await fetch(`/api/office-admin/mortality-cost?${buildParams()}`);
         if (!res.ok) throw new Error("load failed");
         const data = await res.json();
-        renderFiscalYearOptions(data.fiscal_year_options || [], data.selected_fiscal_year);
+        const fyDefaulted = renderFiscalYearOptions(
+          data.fiscal_year_options || [],
+          data.selected_fiscal_year,
+        );
         renderReasonOptions(data.reason_options || []);
         renderMethodology(data.methodology);
+        if (fyDefaulted) {
+          initialBoundsSynced = false;
+          await loadReport();
+          return;
+        }
         if (data.date_bounds && !initialBoundsSynced) {
           syncDateBounds(data.date_bounds);
           initialBoundsSynced = true;
@@ -1109,6 +1240,13 @@
     let detailAnimals = [];
     let detailSortKey = "age_months";
     let detailSortDir = "asc";
+    let detailFilterBounds = null;
+    let detailMetaBase = "";
+    let detailDimKind = "dim"; // "dim" for dairy cows, "aged" for youngstock/beef
+
+    function detailDimLabel() {
+      return detailDimKind === "aged" ? "AGED" : "DIM";
+    }
 
     const DETAIL_SORT_COLUMNS = [
       { key: "cow_id", label: "ID" },
@@ -1119,6 +1257,19 @@
       { key: "lact", label: "Lact" },
       { key: "dim", label: "DIM" },
       { key: "value", label: "£" },
+    ];
+
+    function detailSortColumns() {
+      return DETAIL_SORT_COLUMNS.map(col =>
+        col.key === "dim" ? { ...col, label: detailDimLabel() } : col
+      );
+    }
+
+    const DETAIL_RANGE_FIELDS = [
+      { key: "age_months", minId: "detail-age-min", maxId: "detail-age-max" },
+      { key: "lact", minId: "detail-lact-min", maxId: "detail-lact-max" },
+      { key: "dim", minId: "detail-dim-min", maxId: "detail-dim-max" },
+      { key: "value", minId: "detail-value-min", maxId: "detail-value-max" },
     ];
 
     function closeDetailModal() {
@@ -1148,18 +1299,132 @@
       return String(a).localeCompare(String(b), "en-GB", { numeric: true, sensitivity: "base" });
     }
 
-    function getSortedDetailAnimals() {
-      if (!detailSortKey) return detailAnimals;
+    function parseOptionalNumber(raw) {
+      if (raw == null || String(raw).trim() === "") return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function computeDetailFilterBounds(animals) {
+      const bounds = {};
+      DETAIL_RANGE_FIELDS.forEach(field => {
+        const values = animals
+          .map(row => row[field.key])
+          .filter(v => typeof v === "number" && Number.isFinite(v));
+        if (!values.length) {
+          bounds[field.key] = null;
+          return;
+        }
+        bounds[field.key] = {
+          min: Math.min(...values),
+          max: Math.max(...values),
+        };
+      });
+      return bounds;
+    }
+
+    function syncDetailFilterInputsFromBounds() {
+      DETAIL_RANGE_FIELDS.forEach(field => {
+        const minEl = document.getElementById(field.minId);
+        const maxEl = document.getElementById(field.maxId);
+        const bound = detailFilterBounds?.[field.key];
+        if (!bound) {
+          minEl.value = "";
+          maxEl.value = "";
+          minEl.placeholder = "—";
+          maxEl.placeholder = "—";
+          minEl.disabled = true;
+          maxEl.disabled = true;
+          return;
+        }
+        minEl.disabled = false;
+        maxEl.disabled = false;
+        minEl.min = String(bound.min);
+        maxEl.min = String(bound.min);
+        minEl.max = String(bound.max);
+        maxEl.max = String(bound.max);
+        minEl.placeholder = String(bound.min);
+        maxEl.placeholder = String(bound.max);
+        minEl.value = String(bound.min);
+        maxEl.value = String(bound.max);
+      });
+    }
+
+    function readDetailFilterRanges() {
+      const ranges = {};
+      DETAIL_RANGE_FIELDS.forEach(field => {
+        const bound = detailFilterBounds?.[field.key];
+        const minEl = document.getElementById(field.minId);
+        const maxEl = document.getElementById(field.maxId);
+        let min = parseOptionalNumber(minEl.value);
+        let max = parseOptionalNumber(maxEl.value);
+        if (bound) {
+          if (min == null) min = bound.min;
+          if (max == null) max = bound.max;
+          if (min > max) {
+            const tmp = min;
+            min = max;
+            max = tmp;
+            minEl.value = String(min);
+            maxEl.value = String(max);
+          }
+        }
+        ranges[field.key] = { min, max, active: bound != null };
+      });
+      return ranges;
+    }
+
+    function animalMatchesDetailFilters(animal, ranges) {
+      return DETAIL_RANGE_FIELDS.every(field => {
+        const range = ranges[field.key];
+        if (!range?.active) return true;
+        const value = animal[field.key];
+        if (value == null || !Number.isFinite(value)) return false;
+        if (range.min != null && value < range.min) return false;
+        if (range.max != null && value > range.max) return false;
+        return true;
+      });
+    }
+
+    function getFilteredDetailAnimals() {
+      const ranges = readDetailFilterRanges();
+      return detailAnimals.filter(animal => animalMatchesDetailFilters(animal, ranges));
+    }
+
+    function getSortedDetailAnimals(animals) {
+      if (!detailSortKey) return animals;
       const keyed = detailSortKey;
       const direction = detailSortDir === "desc" ? -1 : 1;
-      return [...detailAnimals].sort((left, right) => {
+      return [...animals].sort((left, right) => {
         return compareDetailValues(left[keyed], right[keyed]) * direction;
       });
     }
 
+    function updateDetailMeta(filtered) {
+      const meta = document.getElementById("detail-modal-meta");
+      const total = detailAnimals.length;
+      const shown = filtered.length;
+      const cost = filtered.reduce((sum, row) => sum + (Number(row.value) || 0), 0);
+      const base = detailMetaBase || "";
+      if (!total) {
+        meta.textContent = base;
+        return;
+      }
+      if (shown === total) {
+        meta.textContent = `${formatCount(shown)} death${shown === 1 ? "" : "s"} · ${formatMoney(cost)}`;
+        return;
+      }
+      meta.textContent = `${formatCount(shown)} of ${formatCount(total)} deaths · ${formatMoney(cost)}`;
+    }
+
+    function syncDetailDimFilterLabel() {
+      const label = document.getElementById("detail-dim-filter-label");
+      if (label) label.textContent = detailDimKind === "aged" ? "AGED (days)" : "DIM";
+    }
+
     function renderDetailTableHead() {
       document.getElementById("detail-table-head").innerHTML = `<tr>${
-        DETAIL_SORT_COLUMNS.map(col => detailSortableHeader(col.key, col.label)).join("")
+        detailSortColumns().map(col => detailSortableHeader(col.key, col.label)).join("")
       }</tr>`;
       document.querySelectorAll("#detail-table-head th.sortable").forEach(th => {
         th.addEventListener("click", () => {
@@ -1181,12 +1446,18 @@
       const cards = document.getElementById("detail-cards");
       const empty = document.getElementById("detail-empty");
       const table = document.getElementById("detail-table");
-      const animals = getSortedDetailAnimals();
+      const filters = document.getElementById("detail-filters");
+      const filtered = getFilteredDetailAnimals();
+      const animals = getSortedDetailAnimals(filtered);
+      updateDetailMeta(filtered);
+      filters.hidden = !detailAnimals.length;
       if (!animals.length) {
         table.hidden = true;
         cards.innerHTML = "";
         empty.hidden = false;
-        empty.textContent = "No animals for this month and category with the current filters.";
+        empty.textContent = detailAnimals.length
+          ? "No animals match the current age / lact / DIM / £ filters."
+          : "No animals for this month and category with the current filters.";
         body.innerHTML = "";
         return;
       }
@@ -1217,10 +1488,15 @@
             <div><span class="field-label">Reason</span><span class="field-value">${escapeHtml(animal.reason)}</span></div>
             <div><span class="field-label">Age</span><span class="field-value">${escapeHtml(animal.age)}</span></div>
             <div><span class="field-label">Lact</span><span class="field-value">${animal.lact == null ? "—" : formatCount(animal.lact)}</span></div>
-            <div><span class="field-label">DIM</span><span class="field-value">${animal.dim == null ? "—" : formatCount(animal.dim)}</span></div>
+            <div><span class="field-label">${detailDimLabel()}</span><span class="field-value">${animal.dim == null ? "—" : formatCount(animal.dim)}</span></div>
           </div>
         </article>
       `).join("");
+    }
+
+    function resetDetailFilters() {
+      syncDetailFilterInputsFromBounds();
+      renderDetailAnimals();
     }
 
     async function openLineDetail(monthStart, stockGroup) {
@@ -1234,9 +1510,14 @@
         : formatMonthLabel(monthDate);
       title.textContent = `${monthLabel} · ${label}`;
       meta.textContent = "Loading animals…";
+      detailMetaBase = "";
       detailAnimals = [];
+      detailFilterBounds = null;
+      detailDimKind = stockGroup === "cows" ? "dim" : "aged";
       detailSortKey = "age_months";
       detailSortDir = "asc";
+      syncDetailDimFilterLabel();
+      document.getElementById("detail-filters").hidden = true;
       document.getElementById("detail-table").hidden = true;
       document.getElementById("detail-cards").innerHTML = "";
       document.getElementById("detail-empty").hidden = true;
@@ -1251,11 +1532,18 @@
         const res = await fetch(`/api/office-admin/mortality-cost/detail?${params}`);
         if (!res.ok) throw new Error("detail failed");
         const data = await res.json();
-        meta.textContent = `${formatCount(data.deaths)} death${data.deaths === 1 ? "" : "s"} · ${formatMoney(data.cost)}`;
         detailAnimals = data.animals || [];
+        if (detailAnimals.length && detailAnimals[0].dim_kind) {
+          detailDimKind = detailAnimals[0].dim_kind;
+        }
+        syncDetailDimFilterLabel();
+        detailFilterBounds = computeDetailFilterBounds(detailAnimals);
+        syncDetailFilterInputsFromBounds();
+        detailMetaBase = `${formatCount(data.deaths)} death${data.deaths === 1 ? "" : "s"} · ${formatMoney(data.cost)}`;
         renderDetailAnimals();
       } catch (err) {
         meta.textContent = "Failed to load animal details.";
+        document.getElementById("detail-filters").hidden = true;
         document.getElementById("detail-table").hidden = true;
         document.getElementById("detail-cards").innerHTML = "";
         const empty = document.getElementById("detail-empty");
@@ -1272,7 +1560,22 @@
       openLineDetail(target.dataset.month, target.dataset.group);
     }
 
+    let detailFilterTimer = null;
+    function scheduleDetailFilter() {
+      clearTimeout(detailFilterTimer);
+      detailFilterTimer = setTimeout(renderDetailAnimals, 60);
+    }
+
+    DETAIL_RANGE_FIELDS.forEach(field => {
+      ["minId", "maxId"].forEach(which => {
+        document.getElementById(field[which]).addEventListener("input", scheduleDetailFilter);
+        document.getElementById(field[which]).addEventListener("change", scheduleDetailFilter);
+      });
+    });
+    document.getElementById("detail-filters-reset").addEventListener("click", resetDetailFilters);
+
     document.getElementById("fiscal-year-select").addEventListener("change", () => {
+      fiscalYearInitialized = true;
       initialBoundsSynced = false;
       reasonsInitialized = false;
       scheduleLoad();

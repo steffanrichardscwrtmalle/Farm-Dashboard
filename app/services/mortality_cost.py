@@ -277,6 +277,13 @@ def _animal_detail_row(
         lact_int = None if lact is None else int(lact)
     except (TypeError, ValueError):
         lact_int = None
+    # Dairy cows: lactation DIM. Youngstock/Beef: AGED (days at death).
+    if stock_group == "cows":
+        dim_value = _format_dim(dim)
+        dim_kind = "dim"
+    else:
+        dim_value = age_days
+        dim_kind = "aged"
     return {
         "cow_id": (cow_id or "").strip() or "—",
         "etag": (etag or "").strip() or "—",
@@ -288,7 +295,8 @@ def _animal_detail_row(
         "age_months": age_months,
         "age": format_age_total_months(age_days),
         "lact": lact_int,
-        "dim": _format_dim(dim),
+        "dim": dim_value,
+        "dim_kind": dim_kind,
         "stock_group": stock_group,
         "value": round(float(value), 0),
     }
