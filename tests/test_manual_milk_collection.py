@@ -481,6 +481,51 @@ def test_create_manual_collection_writes_loads_and_cows() -> None:
     assert rows[1].cows_in_milk == 412
 
 
+def test_manual_collection_temp_allows_two_decimal_places() -> None:
+    """Add collection accepts integer, 1dp, and 2dp temperatures."""
+    from pathlib import Path
+
+    template = Path("templates/milk_quality/collections.html").read_text()
+    assert 'id="add-load1-temp" step="0.01"' in template
+    assert 'id="add-load2-temp" step="0.01"' in template
+    assert 'id="add-load3-temp" step="0.01"' in template
+    assert "num(row.temp_c, 2)" in template
+    assert 'add-load1-temp" step="0.1"' not in template
+    assert 'add-load2-temp" step="0.1"' not in template
+    assert 'add-load3-temp" step="0.1"' not in template
+
+    db = _session()
+    day = dt.date(2026, 8, 11)
+    result = create_manual_collection(
+        db,
+        collection_date=day,
+        farm="CM",
+        loads=[
+            {"volume_litres": 10000, "temp_c": 4, "sample_id": "501"},
+            {"volume_litres": 9000, "temp_c": 3.5, "sample_id": "502"},
+            {"volume_litres": 8000, "temp_c": 3.45, "sample_id": "503"},
+        ],
+    )
+    assert result["loads_created"] == 3
+    rows = db.scalars(
+        select(MilkCollection)
+        .where(MilkCollection.farm == "CM", MilkCollection.collection_date == day)
+        .order_by(MilkCollection.arrival_time)
+    ).all()
+    assert [row.temp_c for row in rows] == [4.0, 3.5, 3.45]
+    assert result["rows"][2]["temp_c"] == 3.45
+
+    # Values beyond 2dp are rounded to hundredths (existing storage rule).
+    day2 = dt.date(2026, 8, 12)
+    rounded = create_manual_collection(
+        db,
+        collection_date=day2,
+        farm="CM",
+        loads=[{"volume_litres": 7000, "temp_c": 3.456, "sample_id": "504"}],
+    )
+    assert rounded["rows"][0]["temp_c"] == 3.46
+
+
 def test_manual_collection_replaces_same_day_manuals() -> None:
     db = _session()
     day = dt.date(2026, 8, 9)
