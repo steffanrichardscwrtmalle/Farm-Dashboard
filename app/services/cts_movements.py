@@ -43,7 +43,8 @@ _STALE_AWAITING_MESSAGE = (
 )
 _ARCHIVED_MESSAGE = "Confirmed on CTS cattle-on-holding."
 # Off-CTS exit queue (slaughterhouse death clears holding before we report):
-# only include SOLD/DIED from this date onwards.
+# only include SOLD from this date onwards. Deaths already off CTS are archived
+# instead — CTS rejects a second death when the animal is already dead/cleared.
 _OFF_CTS_EXIT_PENDING_FROM = dt.date(2026, 8, 5)
 # England: a birth must be registered within 27 days. A calf that dies in that
 # window, before BCMS has the birth, cannot be reported as a death until the
@@ -51,6 +52,9 @@ _OFF_CTS_EXIT_PENDING_FROM = dt.date(2026, 8, 5)
 UNREGISTERED_DEATH_MAX_AGE_DAYS = 27
 _NOT_ON_BCMS_MESSAGE = (
     "This animal does not exist on BCMS, so it cannot be entered as sold or died."
+)
+_ALREADY_DEAD_ON_CTS_MESSAGE = (
+    "Already dead / cleared on CTS cattle-on-holding; death does not need reporting."
 )
 
 
@@ -584,11 +588,12 @@ def _died_before_bcms_registration(
     return ("birth", etag, birth.bdat) not in reported
 
 
-def _archive_not_on_bcms(
+def _archive_exits(
     db: Session,
     *,
     farm: str,
     items: list[dict[str, Any]],
+    error_message: str,
 ) -> None:
     if not items:
         return
@@ -597,7 +602,29 @@ def _archive_not_on_bcms(
         farm=farm,
         items=items,
         status="archived",
-        error_message=_NOT_ON_BCMS_MESSAGE,
+        error_message=error_message,
+    )
+
+
+def _archive_not_on_bcms(
+    db: Session,
+    *,
+    farm: str,
+    items: list[dict[str, Any]],
+) -> None:
+    _archive_exits(
+        db, farm=farm, items=items, error_message=_NOT_ON_BCMS_MESSAGE
+    )
+
+
+def _archive_already_dead_on_cts(
+    db: Session,
+    *,
+    farm: str,
+    items: list[dict[str, Any]],
+) -> None:
+    _archive_exits(
+        db, farm=farm, items=items, error_message=_ALREADY_DEAD_ON_CTS_MESSAGE
     )
 
 
@@ -606,8 +633,10 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
 
     - Birth / move-on: in herd inventory, not on BCMS holding
     - Sale / death: on BCMS holding, not in herd inventory (with SOLD/DIED event)
-    - Sale / death: also when already off CTS (from 2026-08-05), so same-day
+    - Sale: also when already off CTS (from 2026-08-05), so same-day
       slaughterhouse registration still queues an off-move
+    - Death already off CTS: CTS already shows the animal dead/cleared, so the
+      death is archived instead of queued (send would be rejected)
     - A calf that died or was sold before BCMS registration is not queued.
       BCMS has no record of the animal, so the exit is archived instead.
     """
@@ -628,6 +657,7 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
     pending: list[dict[str, Any]] = []
     pending_exit_keys: set[tuple[str, str, dt.date]] = set()
     not_on_bcms: list[dict[str, Any]] = []
+    already_dead_on_cts: list[dict[str, Any]] = []
 
     # Sales / deaths: on CTS, not in DairyComp inventory.
     cts_rows = db.scalars(
@@ -676,7 +706,8 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
             pending.append(row)
             pending_exit_keys.add(key)
 
-    # Sales / deaths already cleared from CTS (e.g. buyer registered death same day).
+    # Sales already cleared from CTS (e.g. buyer registered death same day).
+    # Deaths already off CTS are already dead on CTS — archive, do not queue.
     for etag, exit_ev in exits.items():
         if not etag or etag in inventory or etag in on_cts:
             continue
@@ -718,6 +749,15 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
                 }
             )
             continue
+        if movement_type == "death":
+            already_dead_on_cts.append(
+                {
+                    "movement_type": movement_type,
+                    "etag": etag,
+                    "event_date": source_event_date,
+                }
+            )
+            continue
         tags = pedigree_tags.get(etag) or {}
         row = _row(
             movement_type=movement_type,
@@ -738,6 +778,7 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
             pending_exit_keys.add(key)
 
     _archive_not_on_bcms(db, farm=farm_key, items=not_on_bcms)
+    _archive_already_dead_on_cts(db, farm=farm_key, items=already_dead_on_cts)
 
     # Births / move-ons: in DairyComp inventory, not on CTS.
     # Prefer inventory EDAT (EDAT != BDAT → move_on); fall back to stock purchases.
