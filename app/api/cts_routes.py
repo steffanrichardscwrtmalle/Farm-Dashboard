@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -20,7 +19,6 @@ from app.services.cts_movements import (
     list_archived_movements,
     list_awaiting_cts_movements,
     list_pending_movements,
-    set_pending_event_date,
 )
 from app.services.cts_reconcile import reconcile_farms, sync_farms
 from app.services.cts_submit import CtsSubmitError, send_pending_movements
@@ -38,12 +36,6 @@ class PreviewMovementsBody(BaseModel):
     farm: str = Field(..., min_length=1)
     ids: list[str] = Field(default_factory=list)
     kind: Literal["births", "movements"]
-
-
-class UpdatePendingEventDateBody(BaseModel):
-    farm: str = Field(..., min_length=1)
-    id: str = Field(..., min_length=1)
-    event_date: dt.date
 
 
 def _normalize_farms(farm: list[str]) -> list[str] | None:
@@ -123,27 +115,6 @@ def api_cts_movements_pending(
         return list_pending_movements(db, farm_key)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.patch("/movements/pending/event-date")
-def api_cts_movements_pending_event_date(
-    body: UpdatePendingEventDateBody,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_page(PAGE_BCMS)),
-) -> dict[str, Any]:
-    farm_key = body.farm.strip().upper()
-    if farm_key not in HERD_FARM_OPTIONS:
-        raise HTTPException(status_code=400, detail="Invalid farm. Use CM or GAD.")
-    try:
-        row = set_pending_event_date(
-            db,
-            farm=farm_key,
-            row_id=body.id.strip(),
-            event_date=body.event_date,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"ok": True, "row": row}
 
 
 @router.get("/movements/awaiting-cts")

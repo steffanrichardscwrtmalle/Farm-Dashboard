@@ -202,73 +202,6 @@
       border-color: #1e3a5f;
       color: #fff;
     }
-    .cts-table td.event-date-cell {
-      cursor: context-menu;
-      position: relative;
-    }
-    .cts-table td.event-date-cell.edited {
-      font-weight: 700;
-      text-decoration: underline;
-      text-decoration-style: dotted;
-      text-underline-offset: 0.15em;
-    }
-    .event-date-menu {
-      position: fixed;
-      z-index: 40;
-      min-width: 11rem;
-      padding: 0.25rem;
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-    }
-    .event-date-menu button {
-      display: block;
-      width: 100%;
-      text-align: left;
-      padding: 0.45rem 0.65rem;
-      border: 0;
-      background: transparent;
-      border-radius: 6px;
-      font-size: 0.8125rem;
-      font-weight: 600;
-      cursor: pointer;
-      color: var(--text);
-    }
-    .event-date-menu button:hover,
-    .event-date-menu button:focus-visible {
-      background: #e8eef5;
-      outline: none;
-    }
-    .event-date-menu[hidden],
-    .event-date-editor[hidden] {
-      display: none !important;
-    }
-    .event-date-editor {
-      position: fixed;
-      z-index: 41;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem;
-      align-items: center;
-      padding: 0.55rem;
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
-    }
-    .event-date-editor input[type="date"] {
-      padding: 0.3rem 0.4rem;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      font-size: 0.8125rem;
-    }
-    .event-date-editor button {
-      padding: 0.3rem 0.55rem;
-      font-size: 0.75rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
 {% endblock %}
 
 {% block content %}
@@ -326,16 +259,6 @@
     </div>
     <p class="empty-state" id="movements-empty" hidden>No pending movements for this farm.</p>
   </div>
-</div>
-
-<div id="event-date-menu" class="event-date-menu" hidden role="menu" aria-label="Event date actions">
-  <button type="button" id="event-date-menu-edit" role="menuitem">Edit event date…</button>
-</div>
-<div id="event-date-editor" class="event-date-editor" hidden>
-  <label for="event-date-input" class="visually-hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);">Event date</label>
-  <input type="date" id="event-date-input">
-  <button type="button" id="event-date-save">Save</button>
-  <button type="button" id="event-date-cancel">Cancel</button>
 </div>
 {% endblock %}
 
@@ -607,7 +530,7 @@
           "Confirmed on CTS after BCMS acceptance. Rows are green if reported within the UK deadline (births 17 days; sales/move-ons 3 days; deaths 7 days from the event), red if reported late.";
       } else {
         helpNote.textContent =
-          "Preview downloads RegBirths / RegMovs XML for the selection (password redacted). Right-click (or long-press) an Event Date to edit it before preview/send — Days Since Event and deadline colouring update immediately. Accepted sends move to Awaiting CTS, then to Archive once CTS confirms them. If still unmatched after the next UK-day CTS sync, they are marked failed and return here to retry. Yellow = approaching deadline (births from 7 days; sales/move-ons at 3 days; deaths at 6–7 days). Red = past deadline (births 17 days; sales/move-ons 3 days; deaths 7 days). Overdue rows are left unselected. A 9pm UK cron sends remaining deadline-day animals automatically.";
+          "Preview downloads RegBirths / RegMovs XML for the selection (password redacted). Accepted sends move to Awaiting CTS, then to Archive once CTS confirms them. If still unmatched after the next UK-day CTS sync, they are marked failed and return here to retry. Yellow = approaching deadline (births from 7 days; sales/move-ons at 3 days; deaths at 6–7 days). Red = past deadline (births 17 days; sales/move-ons 3 days; deaths 7 days). Overdue rows are left unselected. A 9pm UK cron sends remaining deadline-day animals automatically.";
       }
     }
     if (isAwaiting()) {
@@ -761,7 +684,7 @@
             <td><span class="type-pill ${typeClass}">${esc(typeLabel(row.movement_type))}</span></td>
             <td>${esc(row.etag)}</td>
             <td>${esc(row.cow_id)}</td>
-            <td class="event-date-cell${row.event_date_edited ? " edited" : ""}" data-event-date="${esc(row.id)}" title="Right-click or long-press to edit event date">${esc(fmtDateUk(row.event_date))}</td>
+            <td>${esc(fmtDateUk(row.event_date))}</td>
             <td>${esc(row.days_since_event == null ? "" : row.days_since_event)}</td>
             <td>${esc(fmtDateUk(row.dob))}</td>
             <td>${esc(row.age_days == null ? "" : row.age_days)}</td>
@@ -913,197 +836,6 @@
     if (box.checked) selected.add(box.dataset.id);
     else selected.delete(box.dataset.id);
     renderTable();
-  });
-
-  const eventDateMenu = document.getElementById("event-date-menu");
-  const eventDateMenuEdit = document.getElementById("event-date-menu-edit");
-  const eventDateEditor = document.getElementById("event-date-editor");
-  const eventDateInput = document.getElementById("event-date-input");
-  const eventDateSave = document.getElementById("event-date-save");
-  const eventDateCancel = document.getElementById("event-date-cancel");
-  let eventDateTargetId = null;
-  let longPressTimer = null;
-  let longPressArmed = false;
-
-  function hideEventDateMenu() {
-    if (eventDateMenu) eventDateMenu.hidden = true;
-  }
-
-  function hideEventDateEditor({ clearTarget = true } = {}) {
-    if (eventDateEditor) eventDateEditor.hidden = true;
-    if (clearTarget) eventDateTargetId = null;
-  }
-
-  function rowById(rowId) {
-    return ((payload && payload.rows) || []).find((row) => row.id === rowId) || null;
-  }
-
-  function showEventDateMenu(clientX, clientY, rowId) {
-    if (!isPending() || !eventDateMenu) return;
-    hideEventDateEditor({ clearTarget: false });
-    eventDateTargetId = rowId;
-    eventDateMenu.hidden = false;
-    const pad = 8;
-    const rect = eventDateMenu.getBoundingClientRect();
-    let left = clientX;
-    let top = clientY;
-    if (left + rect.width > window.innerWidth - pad) {
-      left = Math.max(pad, window.innerWidth - rect.width - pad);
-    }
-    if (top + rect.height > window.innerHeight - pad) {
-      top = Math.max(pad, window.innerHeight - rect.height - pad);
-    }
-    eventDateMenu.style.left = `${left}px`;
-    eventDateMenu.style.top = `${top}px`;
-  }
-
-  function openEventDateEditor(anchorEl, rowId) {
-    const row = rowById(rowId);
-    if (!row || !eventDateEditor || !eventDateInput) return;
-    hideEventDateMenu();
-    eventDateTargetId = rowId;
-    eventDateInput.value = String(row.event_date || "").slice(0, 10);
-    eventDateEditor.hidden = false;
-    const rect = (anchorEl || tbody).getBoundingClientRect();
-    const pad = 8;
-    let left = rect.left;
-    let top = rect.bottom + 4;
-    const editorRect = eventDateEditor.getBoundingClientRect();
-    if (left + editorRect.width > window.innerWidth - pad) {
-      left = Math.max(pad, window.innerWidth - editorRect.width - pad);
-    }
-    if (top + editorRect.height > window.innerHeight - pad) {
-      top = Math.max(pad, rect.top - editorRect.height - 4);
-    }
-    eventDateEditor.style.left = `${left}px`;
-    eventDateEditor.style.top = `${top}px`;
-    eventDateInput.focus();
-    if (typeof eventDateInput.showPicker === "function") {
-      try { eventDateInput.showPicker(); } catch (_) { /* ignore */ }
-    }
-  }
-
-  async function saveEventDateEdit() {
-    if (!isPending() || !eventDateTargetId || !eventDateInput) return;
-    const nextDate = (eventDateInput.value || "").trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
-      setBanner("error", "Choose a valid event date.");
-      return;
-    }
-    const rowId = eventDateTargetId;
-    eventDateSave.disabled = true;
-    try {
-      const res = await fetch("/api/cts/movements/pending/event-date", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ farm, id: rowId, event_date: nextDate }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setBanner("error", data.detail || `Could not update event date (${res.status})`);
-        return;
-      }
-      const updated = data.row;
-      if (updated && payload && Array.isArray(payload.rows)) {
-        payload.rows = payload.rows.map((row) => (row.id === rowId ? updated : row));
-        if (selected.has(rowId) && isOverdue(updated)) {
-          selected.delete(rowId);
-        } else if (!selected.has(rowId) && !isOverdue(updated)) {
-          // keep explicit selection state; do not auto-add
-        }
-      }
-      hideEventDateEditor();
-      setBanner("ok", `Event date updated to ${fmtDateUk(nextDate)}.`);
-      renderTable();
-    } catch (err) {
-      setBanner("error", err.message || "Could not update event date");
-    } finally {
-      eventDateSave.disabled = false;
-    }
-  }
-
-  tbody.addEventListener("contextmenu", (ev) => {
-    if (!isPending()) return;
-    const cell = ev.target.closest("td.event-date-cell");
-    if (!cell) return;
-    const rowId = cell.dataset.eventDate;
-    if (!rowId) return;
-    ev.preventDefault();
-    showEventDateMenu(ev.clientX, ev.clientY, rowId);
-  });
-
-  tbody.addEventListener("pointerdown", (ev) => {
-    if (!isPending() || ev.pointerType === "mouse") return;
-    const cell = ev.target.closest("td.event-date-cell");
-    if (!cell) return;
-    longPressArmed = false;
-    const rowId = cell.dataset.eventDate;
-    longPressTimer = window.setTimeout(() => {
-      longPressArmed = true;
-      openEventDateEditor(cell, rowId);
-    }, 550);
-  });
-  tbody.addEventListener("pointerup", () => {
-    if (longPressTimer) {
-      window.clearTimeout(longPressTimer);
-      longPressTimer = null;
-    }
-  });
-  tbody.addEventListener("pointercancel", () => {
-    if (longPressTimer) {
-      window.clearTimeout(longPressTimer);
-      longPressTimer = null;
-    }
-  });
-  tbody.addEventListener("pointermove", (ev) => {
-    if (!longPressTimer) return;
-    if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 6) {
-      window.clearTimeout(longPressTimer);
-      longPressTimer = null;
-    }
-  });
-  tbody.addEventListener("click", (ev) => {
-    if (longPressArmed) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      longPressArmed = false;
-    }
-  }, true);
-
-  if (eventDateMenuEdit) {
-    eventDateMenuEdit.addEventListener("click", () => {
-      const rowId = eventDateTargetId;
-      const cell = rowId
-        ? tbody.querySelector(`td.event-date-cell[data-event-date="${CSS.escape(rowId)}"]`)
-        : null;
-      if (rowId) openEventDateEditor(cell, rowId);
-    });
-  }
-  if (eventDateSave) eventDateSave.addEventListener("click", saveEventDateEdit);
-  if (eventDateCancel) eventDateCancel.addEventListener("click", hideEventDateEditor);
-  if (eventDateInput) {
-    eventDateInput.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        saveEventDateEdit();
-      } else if (ev.key === "Escape") {
-        ev.preventDefault();
-        hideEventDateEditor();
-      }
-    });
-  }
-  document.addEventListener("pointerdown", (ev) => {
-    if (eventDateMenu && !eventDateMenu.hidden && !eventDateMenu.contains(ev.target)) {
-      hideEventDateMenu();
-    }
-    if (
-      eventDateEditor
-      && !eventDateEditor.hidden
-      && !eventDateEditor.contains(ev.target)
-      && !ev.target.closest("td.event-date-cell")
-    ) {
-      hideEventDateEditor();
-    }
   });
 
   document.getElementById("select-all-btn").addEventListener("click", () => {
