@@ -807,7 +807,7 @@
           </label>
           <label>
             Temp (°C)
-            <input type="number" id="add-load1-temp" step="0.1" inputmode="decimal">
+            <input type="number" id="add-load1-temp" step="0.01" inputmode="decimal">
           </label>
           <label>
             Sample
@@ -821,7 +821,7 @@
           </label>
           <label>
             Temp (°C)
-            <input type="number" id="add-load2-temp" step="0.1" inputmode="decimal">
+            <input type="number" id="add-load2-temp" step="0.01" inputmode="decimal">
           </label>
           <label>
             Sample
@@ -835,7 +835,7 @@
           </label>
           <label>
             Temp (°C)
-            <input type="number" id="add-load3-temp" step="0.1" inputmode="decimal">
+            <input type="number" id="add-load3-temp" step="0.01" inputmode="decimal">
           </label>
           <label>
             Sample
@@ -2057,7 +2057,7 @@
           '<td data-label="Date">' + escapeHtml(formatDate(row.collection_date)) + '</td>' +
           '<td data-label="Sample">' + escapeHtml(row.sample_id) + '</td>' +
           '<td class="num" data-label="Volume (L)">' + escapeHtml(intFmt(row.volume_litres)) + '</td>' +
-          '<td class="num" data-label="Temp °C">' + escapeHtml(num(row.temp_c, 1)) + '</td>' +
+          '<td class="num" data-label="Temp °C">' + escapeHtml(num(row.temp_c, 2)) + '</td>' +
           '<td class="num" data-label="In Milk">' + escapeHtml(intFmt(row.cows_in_milk)) + '</td>' +
           '<td class="num" data-label="Butterfat %">' + escapeHtml(num(row.butterfat_pct, 2)) + '</td>' +
           '<td class="num" data-label="Protein %">' + escapeHtml(num(row.protein_pct, 2)) + '</td>' +
