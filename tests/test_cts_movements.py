@@ -437,6 +437,7 @@ def test_calf_death_before_registration_is_archived_not_pending() -> None:
 
 
 def test_older_death_already_off_cts_does_not_queue_a_birth() -> None:
+    """Registered animal already off CTS: archive death, never queue a birth."""
     session = _session()
     session.add(
         HerdBirth(
@@ -463,7 +464,86 @@ def test_older_death_already_off_cts_does_not_queue_a_birth() -> None:
     session.commit()
 
     pending = list_pending_movements(session, "CM")
-    assert [row["movement_type"] for row in pending["rows"]] == ["death"]
+    assert pending["rows"] == []
+
+    archived = list_archived_movements(session, "CM")
+    assert archived["total"] == 1
+    row = archived["rows"][0]
+    assert row["etag"] == "UK740651223721"
+    assert row["movement_type"] == "death"
+    assert row["status"] == "archived"
+    assert "Already dead" in row["error_message"]
+
+
+def test_death_already_dead_on_cts_not_in_pending() -> None:
+    """DIED + already off CTS → not Pending (Send/Preview would be rejected)."""
+    session = _session()
+    # No CtsOnHolding row — CTS holding already cleared (animal dead on CTS).
+    session.add(
+        CowEvent(
+            farm="CM",
+            etag="UK888888888801",
+            cow_id="801",
+            event="DIED",
+            event_date=dt.date(2026, 8, 12),
+            gndr="F",
+            cbrd=1,
+            bdat=dt.date(2020, 3, 1),
+        )
+    )
+    session.commit()
+
+    pending = list_pending_movements(session, "CM")
+    assert pending["total"] == 0
+    assert pending["counts"]["death"] == 0
+    assert all(row["etag"] != "UK888888888801" for row in pending["rows"])
+
+    archived = list_archived_movements(session, "CM")
+    assert archived["total"] == 1
+    row = archived["rows"][0]
+    assert row["etag"] == "UK888888888801"
+    assert row["movement_type"] == "death"
+    assert row["status"] == "archived"
+    assert "Already dead" in row["error_message"]
+
+    # Still absent from Pending after archive (and from Awaiting CTS).
+    again = list_pending_movements(session, "CM")
+    assert again["rows"] == []
+    awaiting = list_awaiting_cts_movements(session, "CM")
+    assert all(row["etag"] != "UK888888888801" for row in awaiting["rows"])
+
+
+def test_death_still_on_cts_remains_pending() -> None:
+    """Deaths still present on the holding must stay in Pending to report."""
+    session = _session()
+    session.add(
+        CtsOnHolding(
+            farm="CM",
+            etag="UK888888888802",
+            breed="HO",
+            sex="F",
+            dob=dt.date(2019, 5, 1),
+        )
+    )
+    session.add(
+        CowEvent(
+            farm="CM",
+            etag="UK888888888802",
+            cow_id="802",
+            event="DIED",
+            event_date=dt.date(2026, 8, 12),
+            gndr="F",
+            cbrd=1,
+            bdat=dt.date(2019, 5, 1),
+        )
+    )
+    session.commit()
+
+    pending = list_pending_movements(session, "CM")
+    assert pending["counts"]["death"] == 1
+    death = next(r for r in pending["rows"] if r["movement_type"] == "death")
+    assert death["etag"] == "UK888888888802"
+    assert death["source"] == "cts_on_holding + cow_events"
 
 
 def test_list_pending_excludes_off_cts_exit_before_cutoff() -> None:
