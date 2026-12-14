@@ -2356,6 +2356,31 @@ class CtsReportedMovement(Base):
     )
 
 
+class CtsPendingEventDateOverride(Base):
+    """User-edited event date for a pending BCMS row before send."""
+
+    __tablename__ = "cts_pending_event_date_overrides"
+    __table_args__ = (
+        UniqueConstraint(
+            "farm",
+            "movement_type",
+            "etag",
+            "source_event_date",
+            name="uq_cts_pending_event_date_override",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    farm: Mapped[str] = mapped_column(String(8), index=True)
+    movement_type: Mapped[str] = mapped_column(String(16), index=True)
+    etag: Mapped[str] = mapped_column(String(64), index=True)
+    source_event_date: Mapped[datetime.date] = mapped_column(Date, index=True)
+    event_date: Mapped[datetime.date] = mapped_column(Date, index=True)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now(), index=True
+    )
+
+
 FARM_JOB_STATUS_PENDING = "pending"
 FARM_JOB_STATUS_ARCHIVED = "archived"
 FARM_JOB_STATUSES: tuple[str, ...] = (

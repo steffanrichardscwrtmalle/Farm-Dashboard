@@ -14,6 +14,7 @@ from app.config import cts_farm_credentials
 from app.models import (
     CowEvent,
     CtsOnHolding,
+    CtsPendingEventDateOverride,
     CtsReportedMovement,
     HerdBirth,
     HerdInventory,
@@ -350,6 +351,128 @@ def _age_days(dob: dt.date | None, *, as_of: dt.date | None = None) -> int | Non
     return days if days >= 0 else None
 
 
+def parse_pending_row_id(row_id: str) -> tuple[str, str, str, dt.date]:
+    """Parse ``movement_type:farm:etag:YYYY-MM-DD`` pending row ids."""
+    parts = [p for p in str(row_id or "").split(":") if p != ""]
+    if len(parts) < 4:
+        raise ValueError("Invalid pending movement id.")
+    movement_type = parts[0].strip().lower()
+    farm = parts[1].strip().upper()
+    etag = normalize_cts_etag(":".join(parts[2:-1]))
+    try:
+        source_event_date = dt.date.fromisoformat(parts[-1][:10])
+    except ValueError as exc:
+        raise ValueError("Invalid pending movement id date.") from exc
+    if movement_type not in MOVEMENT_TYPES or not etag or farm not in {"CM", "GAD"}:
+        raise ValueError("Invalid pending movement id.")
+    return movement_type, farm, etag, source_event_date
+
+
+def _event_date_overrides(
+    db: Session, farm: str
+) -> dict[tuple[str, str, dt.date], dt.date]:
+    rows = db.scalars(
+        select(CtsPendingEventDateOverride).where(
+            CtsPendingEventDateOverride.farm == farm.upper()
+        )
+    ).all()
+    out: dict[tuple[str, str, dt.date], dt.date] = {}
+    for row in rows:
+        etag = normalize_cts_etag(row.etag)
+        movement_type = (row.movement_type or "").strip().lower()
+        if not etag or not movement_type or row.source_event_date is None:
+            continue
+        if row.event_date is None:
+            continue
+        out[(movement_type, etag, row.source_event_date)] = row.event_date
+    return out
+
+
+def _effective_event_date(
+    *,
+    movement_type: str,
+    etag: str,
+    source_event_date: dt.date,
+    overrides: dict[tuple[str, str, dt.date], dt.date],
+) -> dt.date:
+    return overrides.get((movement_type, etag, source_event_date), source_event_date)
+
+
+def _is_suppressed_pending(
+    *,
+    movement_type: str,
+    etag: str,
+    source_event_date: dt.date,
+    effective_event_date: dt.date,
+    reported: set[tuple[str, str, dt.date]],
+) -> bool:
+    """Suppress when either the source or edited date was already reported."""
+    return (
+        (movement_type, etag, source_event_date) in reported
+        or (movement_type, etag, effective_event_date) in reported
+    )
+
+
+def set_pending_event_date(
+    db: Session,
+    *,
+    farm: str,
+    row_id: str,
+    event_date: dt.date,
+) -> dict[str, Any]:
+    """Persist an edited event date for a pending BCMS row.
+
+    The pending row id stays keyed by the original source event date so selection
+    and retries remain stable; preview/send use the overridden date.
+    """
+    farm_key = farm.strip().upper()
+    if farm_key not in {"CM", "GAD"}:
+        raise ValueError(f"Unsupported farm: {farm}")
+
+    movement_type, id_farm, etag, source_event_date = parse_pending_row_id(row_id)
+    if id_farm != farm_key:
+        raise ValueError("Pending movement id does not match farm.")
+
+    pending = list_pending_movements(db, farm_key)
+    match = next((row for row in pending["rows"] if row["id"] == row_id), None)
+    if match is None:
+        raise ValueError("Pending movement not found.")
+
+    existing = db.scalar(
+        select(CtsPendingEventDateOverride).where(
+            CtsPendingEventDateOverride.farm == farm_key,
+            CtsPendingEventDateOverride.movement_type == movement_type,
+            CtsPendingEventDateOverride.etag == etag,
+            CtsPendingEventDateOverride.source_event_date == source_event_date,
+        )
+    )
+    if event_date == source_event_date:
+        if existing is not None:
+            db.delete(existing)
+            db.commit()
+    elif existing is not None:
+        existing.event_date = event_date
+        existing.updated_at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        db.commit()
+    else:
+        db.add(
+            CtsPendingEventDateOverride(
+                farm=farm_key,
+                movement_type=movement_type,
+                etag=etag,
+                source_event_date=source_event_date,
+                event_date=event_date,
+            )
+        )
+        db.commit()
+
+    refreshed = list_pending_movements(db, farm_key)
+    row = next((r for r in refreshed["rows"] if r["id"] == row_id), None)
+    if row is None:
+        raise ValueError("Pending movement not found after date update.")
+    return row
+
+
 def _row(
     *,
     movement_type: str,
@@ -363,11 +486,13 @@ def _row(
     dreg: str = "",
     sreg: str = "",
     source: str = "",
+    source_event_date: dt.date | None = None,
 ) -> dict[str, Any] | None:
     if not etag or event_date is None:
         return None
-    return {
-        "id": f"{movement_type}:{farm}:{etag}:{event_date.isoformat()}",
+    id_date = source_event_date or event_date
+    row = {
+        "id": f"{movement_type}:{farm}:{etag}:{id_date.isoformat()}",
         "movement_type": movement_type,
         "farm": farm,
         "etag": etag,
@@ -382,6 +507,13 @@ def _row(
         "sreg": (sreg or "").strip(),
         "source": source,
     }
+    if source_event_date is not None and source_event_date != event_date:
+        row["source_event_date"] = source_event_date.isoformat()
+        row["event_date_edited"] = True
+    else:
+        row["source_event_date"] = id_date.isoformat()
+        row["event_date_edited"] = False
+    return row
 
 
 def _births_by_etag(db: Session, farm: str) -> dict[str, HerdBirth]:
@@ -485,6 +617,7 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
 
     holding = _holding_for(farm_key)
     reported = _reported_keys(db, farm_key)
+    overrides = _event_date_overrides(db, farm_key)
     on_cts = _cts_etag_set(db, farm_key)
     inventory = _inventory_by_etag(db, farm_key)
     pedigree_tags = _pedigree_tags_by_etag(db, farm_key)
@@ -508,8 +641,21 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
         if exit_ev is None or exit_ev.event_date is None:
             continue
         movement_type = "death" if exit_ev.event == "DIED" else "sale"
-        key = (movement_type, etag, exit_ev.event_date)
-        if key in reported:
+        source_event_date = exit_ev.event_date
+        event_date = _effective_event_date(
+            movement_type=movement_type,
+            etag=etag,
+            source_event_date=source_event_date,
+            overrides=overrides,
+        )
+        key = (movement_type, etag, source_event_date)
+        if _is_suppressed_pending(
+            movement_type=movement_type,
+            etag=etag,
+            source_event_date=source_event_date,
+            effective_event_date=event_date,
+            reported=reported,
+        ):
             continue
         tags = pedigree_tags.get(etag) or {}
         row = _row(
@@ -517,13 +663,14 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
             farm=farm_key,
             etag=etag,
             cow_id=exit_ev.cow_id or "",
-            event_date=exit_ev.event_date,
+            event_date=event_date,
             sex=cts.sex or (exit_ev.gndr or ""),
             breed=_breed_label(cts.breed, cbrd=exit_ev.cbrd),
             dob=cts.dob or exit_ev.bdat,
             dreg=tags.get("dreg", ""),
             sreg=tags.get("sreg", ""),
             source="cts_on_holding + cow_events",
+            source_event_date=source_event_date,
         )
         if row:
             pending.append(row)
@@ -538,8 +685,24 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
         if exit_ev.event_date < _OFF_CTS_EXIT_PENDING_FROM:
             continue
         movement_type = "death" if exit_ev.event == "DIED" else "sale"
-        key = (movement_type, etag, exit_ev.event_date)
-        if key in reported or key in pending_exit_keys:
+        source_event_date = exit_ev.event_date
+        event_date = _effective_event_date(
+            movement_type=movement_type,
+            etag=etag,
+            source_event_date=source_event_date,
+            overrides=overrides,
+        )
+        key = (movement_type, etag, source_event_date)
+        if (
+            _is_suppressed_pending(
+                movement_type=movement_type,
+                etag=etag,
+                source_event_date=source_event_date,
+                effective_event_date=event_date,
+                reported=reported,
+            )
+            or key in pending_exit_keys
+        ):
             continue
         if _died_before_bcms_registration(
             etag=etag,
@@ -551,7 +714,7 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
                 {
                     "movement_type": movement_type,
                     "etag": etag,
-                    "event_date": exit_ev.event_date,
+                    "event_date": source_event_date,
                 }
             )
             continue
@@ -561,13 +724,14 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
             farm=farm_key,
             etag=etag,
             cow_id=exit_ev.cow_id or "",
-            event_date=exit_ev.event_date,
+            event_date=event_date,
             sex=exit_ev.gndr or "",
             breed=_breed_label(None, cbrd=exit_ev.cbrd),
             dob=exit_ev.bdat,
             dreg=tags.get("dreg", ""),
             sreg=tags.get("sreg", ""),
             source="cow_events off inventory and cts",
+            source_event_date=source_event_date,
         )
         if row:
             pending.append(row)
@@ -585,9 +749,9 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
         inv_move_on = _inventory_is_move_on(inv)
         if inv_move_on or purchase is not None:
             movement_type = "move_on"
-            event_date = inv.edat if inv_move_on else None
-            if event_date is None and purchase is not None:
-                event_date = purchase.edat
+            source_event_date = inv.edat if inv_move_on else None
+            if source_event_date is None and purchase is not None:
+                source_event_date = purchase.edat
             sex = inv.gender or (purchase.gndr if purchase is not None else "") or ""
             breed = _breed_label(
                 inv.sbrd,
@@ -605,7 +769,7 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
             )
         else:
             movement_type = "birth"
-            event_date = (birth.bdat if birth is not None else None) or inv.bdat
+            source_event_date = (birth.bdat if birth is not None else None) or inv.bdat
             sex = (birth.gndr if birth is not None else None) or inv.gender or ""
             # Prefer current inventory CBRD (mapped to BCMS); birth CBRD only if INV has none.
             breed = _breed_label(
@@ -618,10 +782,21 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
             )
             dob = (birth.bdat if birth is not None else None) or inv.bdat
             source = "inventory not on cts"
-        if event_date is None:
+        if source_event_date is None:
             continue
-        key = (movement_type, etag, event_date)
-        if key in reported:
+        event_date = _effective_event_date(
+            movement_type=movement_type,
+            etag=etag,
+            source_event_date=source_event_date,
+            overrides=overrides,
+        )
+        if _is_suppressed_pending(
+            movement_type=movement_type,
+            etag=etag,
+            source_event_date=source_event_date,
+            effective_event_date=event_date,
+            reported=reported,
+        ):
             continue
         tags = pedigree_tags.get(etag) or {}
         row = _row(
@@ -636,6 +811,7 @@ def list_pending_movements(db: Session, farm: str) -> dict[str, Any]:
             dreg=(inv.dreg or "").strip() or tags.get("dreg", ""),
             sreg=(inv.sreg or "").strip() or tags.get("sreg", ""),
             source=source,
+            source_event_date=source_event_date,
         )
         if row:
             pending.append(row)
