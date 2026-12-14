@@ -240,6 +240,10 @@
       background: #e8eef5;
       outline: none;
     }
+    .event-date-menu[hidden],
+    .event-date-editor[hidden] {
+      display: none !important;
+    }
     .event-date-editor {
       position: fixed;
       z-index: 41;
@@ -925,9 +929,9 @@
     if (eventDateMenu) eventDateMenu.hidden = true;
   }
 
-  function hideEventDateEditor() {
+  function hideEventDateEditor({ clearTarget = true } = {}) {
     if (eventDateEditor) eventDateEditor.hidden = true;
-    eventDateTargetId = null;
+    if (clearTarget) eventDateTargetId = null;
   }
 
   function rowById(rowId) {
@@ -936,8 +940,8 @@
 
   function showEventDateMenu(clientX, clientY, rowId) {
     if (!isPending() || !eventDateMenu) return;
+    hideEventDateEditor({ clearTarget: false });
     eventDateTargetId = rowId;
-    hideEventDateEditor();
     eventDateMenu.hidden = false;
     const pad = 8;
     const rect = eventDateMenu.getBoundingClientRect();
