@@ -6,7 +6,7 @@ import datetime as dt
 from typing import Any
 
 from sqlalchemy import and_, case, exists, func, literal, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models import CattleSaleLine, CowEvent, SalesPaymentRecord, User
 from app.services.cattle_sale_pdf import is_rejected_sale, normalize_etag
@@ -26,10 +26,60 @@ from app.services.events_common import (
 SOLD_EVENT = "SOLD"
 
 
-def _payments_dest_expression():
-    """DEST on payments rows: JV display labels, else CowEvent.dest (SOLD etc.)."""
+def _dest_label_with_remark(prefix: str, remark_expr):
+    """Build ``PREFIX - remark`` (or bare PREFIX when remark is blank)."""
+    trimmed = func.trim(func.coalesce(remark_expr, ""))
     return case(
-        (CowEvent.event == "GAME", literal("GAMEJV")),
+        (trimmed == "", literal(prefix)),
+        else_=(literal(f"{prefix} - ") + trimmed),
+    )
+
+
+def _prior_game_for_animal():
+    """Most recent GAME exit for the same farm / cow_id / etag on or before this row."""
+    game = aliased(CowEvent)
+    prior_game = and_(
+        game.event == "GAME",
+        game.farm == CowEvent.farm,
+        game.cow_id == CowEvent.cow_id,
+        game.etag == CowEvent.etag,
+        game.event_date <= CowEvent.event_date,
+    )
+    return game, prior_game
+
+
+def _prior_game_exists():
+    game, prior_game = _prior_game_for_animal()
+    return exists(select(literal(1)).select_from(game).where(prior_game).correlate(CowEvent))
+
+
+def _prior_game_remark_expression():
+    game, prior_game = _prior_game_for_animal()
+    return (
+        select(game.remark)
+        .where(prior_game)
+        .order_by(game.event_date.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+
+
+def _payments_dest_expression():
+    """DEST on payments rows: GAMEJV/GAMESOLD with remark, PATHJV, else dest.
+
+    GAME exits show as ``GAMEJV - <remark>`` from the GAME event remark.
+    Later SOLD of the same animal shows as ``GAMESOLD - <same remark>``.
+    PATH/PATHWAY stay ``PATHJV``; other SOLD rows keep ``CowEvent.dest``.
+    """
+    return case(
+        (
+            CowEvent.event == "GAME",
+            _dest_label_with_remark("GAMEJV", CowEvent.remark),
+        ),
+        (
+            and_(CowEvent.event == SOLD_EVENT, _prior_game_exists()),
+            _dest_label_with_remark("GAMESOLD", _prior_game_remark_expression()),
+        ),
         (CowEvent.event.in_(("PATH", "PATHWAY")), literal("PATHJV")),
         else_=CowEvent.dest,
     )

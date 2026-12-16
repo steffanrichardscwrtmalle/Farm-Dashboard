@@ -249,7 +249,7 @@ def test_list_sales_payments_matches_buitelaar_calf_amount(db: Session) -> None:
 
 
 def test_list_sales_payments_includes_game_event(db: Session) -> None:
-    """GAME JV exits appear on the sales payments queue with DEST=GAMEJV."""
+    """GAME JV exits appear on the sales payments queue with DEST=GAMEJV - remark."""
     db.add(
         CowEvent(
             farm="GAD",
@@ -258,6 +258,7 @@ def test_list_sales_payments_includes_game_event(db: Session) -> None:
             event="GAME",
             event_date=dt.date(2026, 5, 15),
             dest="GAMECHANGER",
+            remark="BATCH15",
             gndr="M",
             bdat=dt.date(2024, 4, 1),
         )
@@ -269,7 +270,7 @@ def test_list_sales_payments_includes_game_event(db: Session) -> None:
     assert "UK752261210200" in etags
     row = next(r for r in result["rows"] if r["etag"] == "UK752261210200")
     assert row["event_date"] == "2026-05-15"
-    assert row["dest"] == "GAMEJV"
+    assert row["dest"] == "GAMEJV - BATCH15"
 
 
 def test_list_sales_payments_includes_path_event(db: Session) -> None:
@@ -296,7 +297,7 @@ def test_list_sales_payments_includes_path_event(db: Session) -> None:
 
 
 def test_list_sales_payments_jv_exit_dest_is_display_label(db: Session) -> None:
-    """GAME→GAMEJV, PATH/PATHWAY→PATHJV; SOLD keeps event.dest."""
+    """GAME→GAMEJV - remark, PATH/PATHWAY→PATHJV; SOLD keeps event.dest."""
     db.add(
         CowEvent(
             farm="GAD",
@@ -305,6 +306,7 @@ def test_list_sales_payments_jv_exit_dest_is_display_label(db: Session) -> None:
             event="GAME",
             event_date=dt.date(2026, 5, 1),
             dest=None,
+            remark="BATCH15",
             gndr="M",
             bdat=dt.date(2024, 1, 1),
         )
@@ -325,10 +327,118 @@ def test_list_sales_payments_jv_exit_dest_is_display_label(db: Session) -> None:
 
     result = list_sales_payments(db, farms=["CM", "GAD"])
     by_etag = {row["etag"]: row for row in result["rows"]}
-    assert by_etag["UK752261210400"]["dest"] == "GAMEJV"
+    assert by_etag["UK752261210400"]["dest"] == "GAMEJV - BATCH15"
     assert by_etag["UK740651135400"]["dest"] == "PATHJV"
     # Fixture SOLD rows keep CowEvent.dest unchanged
     assert by_etag["UK740651125211"]["dest"] == "EUROFARM"
+
+
+def test_list_sales_payments_game_without_remark_is_bare_gamejv(db: Session) -> None:
+    """Blank GAME remark falls back to bare GAMEJV (no trailing dash)."""
+    db.add(
+        CowEvent(
+            farm="GAD",
+            cow_id="210450",
+            etag="UK752261210450",
+            event="GAME",
+            event_date=dt.date(2026, 5, 3),
+            dest="GAMECHANGER",
+            remark=None,
+            gndr="M",
+            bdat=dt.date(2024, 1, 1),
+        )
+    )
+    db.commit()
+
+    result = list_sales_payments(db, farms=["GAD"])
+    row = next(r for r in result["rows"] if r["etag"] == "UK752261210450")
+    assert row["dest"] == "GAMEJV"
+
+
+def test_list_sales_payments_sold_after_game_is_gamesold_with_remark(
+    db: Session,
+) -> None:
+    """Later SOLD of a GAME animal shows GAMESOLD - <GAME remark>, not abattoir DEST."""
+    etag = "UK752261210500"
+    db.add(
+        CowEvent(
+            farm="GAD",
+            cow_id="210500",
+            etag=etag,
+            event="GAME",
+            event_date=dt.date(2026, 4, 10),
+            dest="GAMECHANGER",
+            remark="BATCH15",
+            gndr="M",
+            bdat=dt.date(2024, 1, 1),
+        )
+    )
+    db.add(
+        CowEvent(
+            farm="GAD",
+            cow_id="210500",
+            etag=etag,
+            event="SOLD",
+            event_date=dt.date(2026, 8, 1),
+            dest="EUROFARM",
+            remark="CAR16",
+            gndr="M",
+            bdat=dt.date(2024, 1, 1),
+        )
+    )
+    db.commit()
+
+    result = list_sales_payments(db, farms=["GAD"])
+    by_date = {
+        row["event_date"]: row for row in result["rows"] if row["etag"] == etag
+    }
+    assert by_date["2026-04-10"]["dest"] == "GAMEJV - BATCH15"
+    assert by_date["2026-08-01"]["dest"] == "GAMESOLD - BATCH15"
+
+
+def test_list_sales_payments_dest_filter_matches_gamejv_remark_label(
+    db: Session,
+) -> None:
+    """DEST filter exact-matches the GAMEJV - remark label; other DEST codes stay."""
+    from app.services.sales_payments import list_dest_filter_options
+
+    db.add(
+        CowEvent(
+            farm="GAD",
+            cow_id="210600",
+            etag="UK752261210600",
+            event="GAME",
+            event_date=dt.date(2026, 5, 10),
+            dest="GAMECHANGER",
+            remark="BATCH15",
+            gndr="M",
+            bdat=dt.date(2024, 1, 1),
+        )
+    )
+    db.add(
+        CowEvent(
+            farm="GAD",
+            cow_id="210601",
+            etag="UK752261210601",
+            event="GAME",
+            event_date=dt.date(2026, 5, 11),
+            dest="GAMECHANGER",
+            remark="BATCH16",
+            gndr="M",
+            bdat=dt.date(2024, 2, 1),
+        )
+    )
+    db.commit()
+
+    options = list_dest_filter_options(db, farms=["GAD", "CM"])
+    assert "GAMEJV - BATCH15" in options["dest_options"]
+    assert "GAMEJV - BATCH16" in options["dest_options"]
+    assert "EUROFARM" in options["dest_options"]
+
+    filtered = list_sales_payments(db, farms=["GAD"], dest="GAMEJV - BATCH15")
+    assert len(filtered["rows"]) == 1
+    assert filtered["rows"][0]["etag"] == "UK752261210600"
+    assert filtered["rows"][0]["dest"] == "GAMEJV - BATCH15"
 
 
 def test_list_sales_payments_later_sold_after_game_appears_again(db: Session) -> None:
@@ -347,6 +457,7 @@ def test_list_sales_payments_later_sold_after_game_appears_again(db: Session) ->
             event="GAME",
             event_date=game_date,
             dest="GAMECHANGER",
+            remark="BATCH15",
             gndr="M",
             bdat=dt.date(2024, 1, 1),
         )
@@ -377,13 +488,11 @@ def test_list_sales_payments_later_sold_after_game_appears_again(db: Session) ->
     db.commit()
 
     active = list_sales_payments(db, farms=["GAD"], status="active")
-    active_dates = {
-        row["event_date"] for row in active["rows"] if row["etag"] == etag
-    }
-    assert active_dates == {"2026-08-01"}
+    active_rows = [row for row in active["rows"] if row["etag"] == etag]
+    assert {row["event_date"] for row in active_rows} == {"2026-08-01"}
+    assert active_rows[0]["dest"] == "GAMESOLD - BATCH15"
 
     archived = list_sales_payments(db, farms=["GAD"], status="archived")
-    archived_dates = {
-        row["event_date"] for row in archived["rows"] if row["etag"] == etag
-    }
-    assert archived_dates == {"2026-04-10"}
+    archived_rows = [row for row in archived["rows"] if row["etag"] == etag]
+    assert {row["event_date"] for row in archived_rows} == {"2026-04-10"}
+    assert archived_rows[0]["dest"] == "GAMEJV - BATCH15"
