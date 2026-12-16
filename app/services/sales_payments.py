@@ -293,7 +293,23 @@ def _row_to_dict(
 def _apply_status_filter(query, status: str):
     if status == "archived":
         return query.where(SalesPaymentRecord.archived_at.isnot(None))
+    if status == "all":
+        return query
     return query.where(~exists(_archived_payment_exists()))
+
+
+def _apply_search_filter(query, search: str | None, dest_expr):
+    term = (search or "").strip()
+    if not term:
+        return query
+    like = f"%{term}%"
+    return query.where(
+        or_(
+            func.coalesce(CowEvent.cow_id, "").ilike(like),
+            func.coalesce(CowEvent.etag, "").ilike(like),
+            func.coalesce(dest_expr, "").ilike(like),
+        )
+    )
 
 
 def _compute_date_bounds(
@@ -342,6 +358,7 @@ def list_sales_payments(
     event_to: dt.date | None = None,
     include_date_bounds: bool = True,
     has_amount: bool | None = None,
+    search: str | None = None,
 ) -> dict[str, Any]:
     selected_farms = normalize_farms(farms)
     if not selected_farms:
@@ -369,6 +386,23 @@ def list_sales_payments(
             .select_from(CowEvent)
             .join(SalesPaymentRecord, _payment_match_conditions())
         )
+    elif status == "all":
+        query = (
+            select(
+                CowEvent.farm,
+                CowEvent.cow_id,
+                CowEvent.etag,
+                dest_expr.label("dest"),
+                CowEvent.event_date,
+                reason_expr.label("sales_reason"),
+                CowEvent.gndr,
+                CowEvent.bdat,
+                SalesPaymentRecord.paid_at,
+                SalesPaymentRecord.archived_at,
+            )
+            .select_from(CowEvent)
+            .outerjoin(SalesPaymentRecord, _payment_match_conditions())
+        )
     else:
         query = select(
             CowEvent.farm,
@@ -392,6 +426,7 @@ def list_sales_payments(
         event_to=event_to,
     )
     query = _apply_status_filter(query, status)
+    query = _apply_search_filter(query, search, dest_expr)
     query = query.order_by(
         CowEvent.event_date.asc(),
         dest_nulls_last.asc(),
