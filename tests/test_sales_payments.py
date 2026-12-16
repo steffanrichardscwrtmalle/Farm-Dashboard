@@ -496,3 +496,78 @@ def test_list_sales_payments_later_sold_after_game_appears_again(db: Session) ->
     archived_rows = [row for row in archived["rows"] if row["etag"] == etag]
     assert {row["event_date"] for row in archived_rows} == {"2026-04-10"}
     assert archived_rows[0]["dest"] == "GAMEJV - BATCH15"
+
+    all_rows = list_sales_payments(db, farms=["GAD"], status="all")
+    all_for_etag = [row for row in all_rows["rows"] if row["etag"] == etag]
+    assert {row["event_date"] for row in all_for_etag} == {"2026-04-10", "2026-08-01"}
+    by_date = {row["event_date"]: row for row in all_for_etag}
+    assert by_date["2026-04-10"]["archived_at"] is not None
+    assert by_date["2026-08-01"]["archived_at"] is None
+
+
+def test_list_sales_payments_status_all_includes_active_and_archived(db: Session) -> None:
+    db.add(
+        SalesPaymentRecord(
+            farm="CM",
+            cow_id="3001",
+            etag="UK740651125211",
+            event_date=dt.date(2026, 6, 4),
+            paid_at=dt.datetime(2026, 6, 20),
+            archived_at=dt.datetime(2026, 6, 20),
+        )
+    )
+    db.commit()
+
+    active = list_sales_payments(db, farms=["CM"], status="active")
+    archived = list_sales_payments(db, farms=["CM"], status="archived")
+    all_rows = list_sales_payments(db, farms=["CM"], status="all")
+
+    active_etags = {row["etag"] for row in active["rows"]}
+    archived_etags = {row["etag"] for row in archived["rows"]}
+    all_etags = {row["etag"] for row in all_rows["rows"]}
+
+    assert "UK740651125211" not in active_etags
+    assert "UK740651329749" in active_etags
+    assert archived_etags == {"UK740651125211"}
+    assert all_etags == active_etags | archived_etags
+    assert all_rows["total"] == active["total"] + archived["total"]
+
+
+def test_list_sales_payments_search_matches_id_etag_dest(db: Session) -> None:
+    by_id = list_sales_payments(db, farms=["CM"], search="3002")
+    assert {row["etag"] for row in by_id["rows"]} == {"UK740651329749"}
+
+    by_etag = list_sales_payments(db, farms=["CM"], search="125211")
+    assert {row["etag"] for row in by_etag["rows"]} == {"UK740651125211"}
+
+    by_dest = list_sales_payments(db, farms=["CM"], search="eurofarm")
+    assert {row["etag"] for row in by_dest["rows"]} == {
+        "UK740651125211",
+        "UK740651329749",
+    }
+
+    no_match = list_sales_payments(db, farms=["CM"], search="DOES-NOT-EXIST")
+    assert no_match["rows"] == []
+    assert no_match["total"] == 0
+
+
+def test_list_sales_payments_search_matches_gamejv_dest_label(db: Session) -> None:
+    db.add(
+        CowEvent(
+            farm="GAD",
+            cow_id="210700",
+            etag="UK752261210700",
+            event="GAME",
+            event_date=dt.date(2026, 5, 12),
+            dest="GAMECHANGER",
+            remark="BATCH99",
+            gndr="M",
+            bdat=dt.date(2024, 1, 1),
+        )
+    )
+    db.commit()
+
+    result = list_sales_payments(db, farms=["GAD"], search="BATCH99")
+    assert len(result["rows"]) == 1
+    assert result["rows"][0]["etag"] == "UK752261210700"
+    assert result["rows"][0]["dest"] == "GAMEJV - BATCH99"

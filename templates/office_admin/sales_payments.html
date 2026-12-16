@@ -166,10 +166,17 @@
     .meta-line.is-loading {
       font-style: italic;
     }
+    .view-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+    }
     .view-tabs {
       display: flex;
       gap: 0.5rem;
-      margin-bottom: 1rem;
     }
     .view-tab {
       padding: 0.45rem 0.9rem;
@@ -185,6 +192,18 @@
       background: #1e3a5f;
       border-color: #1e3a5f;
       color: #fff;
+    }
+    .payments-search {
+      min-width: 14rem;
+      flex: 1 1 14rem;
+      max-width: 22rem;
+      margin: 0;
+      padding: 0.45rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.875rem;
     }
     .action-bar {
       display: flex;
@@ -336,9 +355,20 @@
     <section class="content-panel">
       <p class="meta-line" id="meta-line"></p>
 
-      <div class="view-tabs" role="tablist" aria-label="Payment list">
-        <button type="button" class="view-tab active" data-status="active" role="tab" aria-selected="true">Active</button>
-        <button type="button" class="view-tab" data-status="archived" role="tab" aria-selected="false">Archive</button>
+      <div class="view-toolbar">
+        <div class="view-tabs" role="tablist" aria-label="Payment list">
+          <button type="button" class="view-tab active" data-status="active" role="tab" aria-selected="true">Active</button>
+          <button type="button" class="view-tab" data-status="archived" role="tab" aria-selected="false">Archive</button>
+          <button type="button" class="view-tab" data-status="all" role="tab" aria-selected="false">All</button>
+        </div>
+        <input
+          type="search"
+          id="payments-search"
+          class="payments-search"
+          placeholder="Search ID, ETAG, DEST…"
+          autocomplete="off"
+          aria-label="Search sold animals by ID, ETAG, or DEST"
+        >
       </div>
 
       <div class="action-bar" id="action-bar">
@@ -373,8 +403,37 @@
     let dateBounds = null;
     let loadController = null;
     let dateLoadTimer = null;
+    let searchTimer = null;
     let loadingCount = 0;
     let highlightEtag = null;
+
+    function isArchivedRow(row) {
+      return Boolean(row.archived_at);
+    }
+
+    function isActiveRow(row) {
+      return !isArchivedRow(row);
+    }
+
+    function statusLabel() {
+      if (currentStatus === "archived") return "Archived paid animals";
+      if (currentStatus === "all") return "Sold animals";
+      return "Unpaid sold animals";
+    }
+
+    function emptyStateMessage() {
+      if (currentStatus === "archived") {
+        return "No archived sales match the selected filters.";
+      }
+      if (currentStatus === "all") {
+        return "No sold animals match the selected filters.";
+      }
+      return "No unpaid sold animals match the selected filters.";
+    }
+
+    function searchValue() {
+      return document.getElementById("payments-search")?.value.trim() || "";
+    }
 
     function fmtNum(v, dp = 2) {
       if (v == null || v === "") return "—";
@@ -630,6 +689,8 @@
       appendListParams(params, "reason", selectedReasons());
       const dest = document.getElementById("dest-select").value;
       if (dest) params.set("dest", dest);
+      const search = searchValue();
+      if (search) params.set("search", search);
       if (dateOverride) {
         params.set("event_from", dateOverride.from);
         params.set("event_to", dateOverride.to);
@@ -718,12 +779,16 @@
       }
     }
 
+    function showPaidColumn() {
+      return CAN_EDIT && (currentStatus === "active" || currentStatus === "all");
+    }
+
     function renderTableHead() {
       const head = document.getElementById("table-head");
       const selectCol = CAN_EDIT
         ? `<th><input type="checkbox" id="select-all" aria-label="Select all visible rows"></th>`
         : "";
-      const paidCol = currentStatus === "active" && CAN_EDIT ? "<th>Paid?</th>" : "";
+      const paidCol = showPaidColumn() ? "<th>Paid?</th>" : "";
       head.innerHTML = `
         <tr>
           ${selectCol}
@@ -762,31 +827,35 @@
     }
 
     function updateActionBar() {
-      const count = selectedKeys.size;
+      const selectedRows = rows.filter(row => selectedKeys.has(rowKey(row)));
+      const selectedActive = selectedRows.filter(isActiveRow);
+      const selectedArchived = selectedRows.filter(isArchivedRow);
       document.getElementById("selection-count").textContent =
-        `${count.toLocaleString("en-GB")} selected`;
+        `${selectedRows.length.toLocaleString("en-GB")} selected`;
       const confirmBtn = document.getElementById("confirm-btn");
       const selectAmountBtn = document.getElementById("select-amount-btn");
       const unarchiveBtn = document.getElementById("unarchive-btn");
-      const rowsWithAmount = rows.filter(row => rowHasSaleAmount(row)).length;
+      const unpaidWithAmount = rows.filter(row => isActiveRow(row) && rowHasSaleAmount(row)).length;
+      const showConfirmActions = currentStatus === "active" || currentStatus === "all";
+      const showUnarchive = currentStatus === "archived" || currentStatus === "all";
       if (confirmBtn) {
-        confirmBtn.disabled = count === 0;
-        confirmBtn.hidden = currentStatus !== "active";
+        confirmBtn.disabled = selectedActive.length === 0;
+        confirmBtn.hidden = !showConfirmActions;
       }
       if (selectAmountBtn) {
-        selectAmountBtn.disabled = rowsWithAmount === 0;
-        selectAmountBtn.hidden = currentStatus !== "active";
+        selectAmountBtn.disabled = unpaidWithAmount === 0;
+        selectAmountBtn.hidden = !showConfirmActions;
       }
       if (unarchiveBtn) {
-        unarchiveBtn.disabled = count === 0;
-        unarchiveBtn.hidden = currentStatus !== "archived";
+        unarchiveBtn.disabled = selectedArchived.length === 0;
+        unarchiveBtn.hidden = !showUnarchive;
       }
     }
 
     function selectAllWithAmount() {
       selectedKeys.clear();
       rows.forEach(row => {
-        if (rowHasSaleAmount(row)) selectedKeys.add(rowKey(row));
+        if (isActiveRow(row) && rowHasSaleAmount(row)) selectedKeys.add(rowKey(row));
       });
       renderTableBody();
       updateActionBar();
@@ -794,20 +863,24 @@
 
     function renderTableBody() {
       const body = document.getElementById("table-body");
-      const showPaidCol = currentStatus === "active" && CAN_EDIT;
+      const showPaidCol = showPaidColumn();
       body.innerHTML = rows.map(row => {
         const key = rowKey(row);
         const selected = selectedKeys.has(key);
+        const activeRow = isActiveRow(row);
         const selectCell = CAN_EDIT
           ? `<td><input type="checkbox" class="row-select" data-key="${encodeURIComponent(key)}" ${selected ? "checked" : ""} aria-label="Select row"></td>`
           : "";
         const paidCell = showPaidCol
-          ? `<td><input type="checkbox" class="row-paid" data-key="${encodeURIComponent(key)}" ${selected ? "checked" : ""} aria-label="Mark paid"></td>`
+          ? (activeRow
+            ? `<td><input type="checkbox" class="row-paid" data-key="${encodeURIComponent(key)}" ${selected ? "checked" : ""} aria-label="Mark paid"></td>`
+            : "<td>—</td>")
           : "";
         const hasAmount = rowHasSaleAmount(row);
         const rowClasses = [
           selected ? "row-selected" : "",
           hasAmount ? "row-has-amount" : "",
+          !activeRow ? "row-archived" : "",
           highlightEtag && row.etag === highlightEtag ? "row-highlight" : "",
         ].filter(Boolean).join(" ");
         return `
@@ -847,14 +920,11 @@
       selectedKeys.clear();
       rebuildRowIndex();
 
-      const label = currentStatus === "active" ? "Unpaid sold animals" : "Archived paid animals";
-      meta.textContent = `${label}: ${rows.length.toLocaleString("en-GB")}`;
+      meta.textContent = `${statusLabel()}: ${rows.length.toLocaleString("en-GB")}`;
 
       if (!rows.length) {
         empty.style.display = "";
-        empty.textContent = currentStatus === "active"
-          ? "No unpaid sold animals match the selected filters."
-          : "No archived sales match the selected filters.";
+        empty.textContent = emptyStateMessage();
         wrap.style.display = "none";
         updateActionBar();
         return;
@@ -982,9 +1052,8 @@
     }
 
     function updateMetaFromRows() {
-      const label = currentStatus === "active" ? "Unpaid sold animals" : "Archived paid animals";
       document.getElementById("meta-line").textContent =
-        `${label}: ${rows.length.toLocaleString("en-GB")}`;
+        `${statusLabel()}: ${rows.length.toLocaleString("en-GB")}`;
     }
 
     function applyRowsToView() {
@@ -993,9 +1062,7 @@
       const wrap = document.getElementById("table-wrap");
       if (!rows.length) {
         empty.style.display = "";
-        empty.textContent = currentStatus === "active"
-          ? "No unpaid sold animals match the selected filters."
-          : "No archived sales match the selected filters.";
+        empty.textContent = emptyStateMessage();
         wrap.style.display = "none";
       } else {
         empty.style.display = "none";
@@ -1005,14 +1072,15 @@
       updateActionBar();
     }
 
-    function selectedItems() {
+    function selectedItems(predicate = null) {
       return rows
         .filter(row => selectedKeys.has(rowKey(row)))
+        .filter(row => (predicate ? predicate(row) : true))
         .map(row => row.payment_key);
     }
 
     async function confirmSelected() {
-      const items = selectedItems();
+      const items = selectedItems(isActiveRow);
       if (!items.length) return;
       const confirmBtn = document.getElementById("confirm-btn");
       const prevLabel = confirmBtn?.textContent;
@@ -1041,7 +1109,7 @@
     }
 
     async function unarchiveSelected() {
-      const items = selectedItems();
+      const items = selectedItems(isArchivedRow);
       if (!items.length) return;
       const unarchiveBtn = document.getElementById("unarchive-btn");
       const prevLabel = unarchiveBtn?.textContent;
@@ -1085,8 +1153,15 @@
       resetSlicers(".reason-slicer");
       resetAmountSlicer();
       document.getElementById("dest-select").value = "";
+      const searchInput = document.getElementById("payments-search");
+      if (searchInput) searchInput.value = "";
       highlightEtag = null;
       refreshFilters(true);
+    }
+
+    function scheduleSearchReload() {
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => fetchRows(), 250);
     }
 
     function readUrlParams() {
@@ -1158,6 +1233,13 @@
     document.getElementById("confirm-btn")?.addEventListener("click", confirmSelected);
     document.getElementById("select-amount-btn")?.addEventListener("click", selectAllWithAmount);
     document.getElementById("unarchive-btn")?.addEventListener("click", unarchiveSelected);
+    document.getElementById("payments-search")?.addEventListener("input", scheduleSearchReload);
+    document.getElementById("payments-search")?.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      if (searchTimer) clearTimeout(searchTimer);
+      fetchRows();
+    });
 
     bindSlicers(".farm-slicer");
     bindSlicers(".reason-slicer");

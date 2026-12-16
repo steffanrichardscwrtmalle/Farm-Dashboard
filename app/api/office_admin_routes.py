@@ -53,7 +53,7 @@ class PaymentBulkBody(BaseModel):
 
 @router.get("/sales-payments")
 def api_sales_payments(
-    status: str = Query("active", pattern="^(active|archived)$"),
+    status: str = Query("active", pattern="^(active|archived|all)$"),
     farm: list[str] | None = Query(None),
     reason: list[str] | None = Query(None),
     dest: str | None = Query(None),
@@ -61,6 +61,7 @@ def api_sales_payments(
     event_to: dt.date | None = Query(None),
     include_date_bounds: bool = Query(True),
     has_amount: bool | None = Query(None),
+    search: str | None = Query(None),
     db: Session = Depends(get_db),
     _user: User = Depends(require_page(PAGE_OFFICE_ADMIN)),
 ):
@@ -74,12 +75,13 @@ def api_sales_payments(
         event_to=event_to,
         include_date_bounds=include_date_bounds,
         has_amount=has_amount,
+        search=search,
     )
 
 
 @router.get("/sales-payments/filter-options")
 def api_sales_payments_filter_options(
-    status: str = Query("active", pattern="^(active|archived)$"),
+    status: str = Query("active", pattern="^(active|archived|all)$"),
     farm: list[str] | None = Query(None),
     reason: list[str] | None = Query(None),
     db: Session = Depends(get_db),
