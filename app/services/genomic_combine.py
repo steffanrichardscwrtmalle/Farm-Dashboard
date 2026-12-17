@@ -158,6 +158,21 @@ def store_combined_genomic_workbook(
         base_name = base_meta.get("name")
         st_df = load_st_dataframe(download_herd_file(base_meta["relative_path"]))
 
+    st_for_stats = st_df.copy()
+    if not st_for_stats.empty and "HBN" in st_for_stats.columns:
+        st_for_stats["HBN"] = st_for_stats["HBN"].map(normalize_hbn)
+        st_ids = set(
+            st_for_stats.loc[
+                st_for_stats["HBN"].notna() & (st_for_stats["HBN"] != ""),
+                "HBN",
+            ]
+        )
+    else:
+        st_ids = set()
+    abs_ids = set(abs_df["HBN"]) if not abs_df.empty and "HBN" in abs_df.columns else set()
+    overlay_count = len(abs_ids & st_ids)
+    append_count = len(abs_ids - st_ids)
+
     combined = combine_st_and_abs(st_df, abs_df)
     content = workbook_bytes_from_dataframe(combined)
     file_name = combined_workbook_name(day)
@@ -171,6 +186,9 @@ def store_combined_genomic_workbook(
         "bytes": len(content),
         "rows": int(len(combined)),
         "abs_rows": int(len(abs_df)),
+        "st_rows": int(len(st_ids)),
+        "overlay_count": overlay_count,
+        "append_count": append_count,
         "st_base": base_name,
         "sheet": GENOMIC_SHEET,
     }

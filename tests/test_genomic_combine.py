@@ -101,6 +101,9 @@ def test_store_combined_uploads_merged_workbook(monkeypatch) -> None:
     assert result["relative_path"].endswith(result["file_name"])
     assert result["rows"] == 2
     assert result["abs_rows"] == 2
+    assert result["st_rows"] == 1
+    assert result["overlay_count"] == 1
+    assert result["append_count"] == 1
     assert result["st_base"] == "Females All List GBR - 2026-12-17.xlsx"
     assert len(uploaded) == 1
     path, content = uploaded[0]

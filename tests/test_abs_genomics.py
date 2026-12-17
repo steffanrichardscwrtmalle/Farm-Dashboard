@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.services.abs_genomics import (
     abs_record_to_st_row,
     cells_to_record,
+    hbn_from_full_ear_tag,
     looks_like_mfa_challenge,
 )
 
@@ -50,7 +51,8 @@ def test_abs_record_to_st_row_maps_traits_and_sire_fallback() -> None:
         "BD": "0.2",
     }
     row = abs_record_to_st_row(record)
-    assert row["HBN"] == "736221"
+    # HBN is last 12 digits of FullEarTag, not VisualId (last 6).
+    assert row["HBN"] == "740651736221"
     assert row["EarTag Number"] == "GB740651736221"
     assert row["Sire"] == "Undiscovered"
     assert row["Sire Reg No ID"] == "HO1234"
@@ -75,6 +77,28 @@ def test_abs_record_prefers_sire_reg_number() -> None:
         {"SireRegNumber": "UK123", "SireId": "NAAB"}
     )
     assert row["Sire Reg No ID"] == "UK123"
+
+
+def test_hbn_from_full_ear_tag_last_12_digits() -> None:
+    assert hbn_from_full_ear_tag("GB740651436218") == "740651436218"
+    assert hbn_from_full_ear_tag("UK740651436218") == "740651436218"
+    assert hbn_from_full_ear_tag("740651436218") == "740651436218"
+    assert hbn_from_full_ear_tag("GB-740651-436218") == "740651436218"
+    assert hbn_from_full_ear_tag(None) is None
+    assert hbn_from_full_ear_tag("") is None
+    # Shorter digit bodies are kept as-is (no pad).
+    assert hbn_from_full_ear_tag("GB12345") == "12345"
+
+
+def test_abs_record_hbn_ignores_visual_id() -> None:
+    row = abs_record_to_st_row(
+        {
+            "VisualId": "436218",
+            "FullEarTag": "GB740651436218",
+        }
+    )
+    assert row["HBN"] == "740651436218"
+    assert row["HBN"] != "436218"
 
 
 def test_looks_like_mfa_challenge_detects_common_prompts() -> None:

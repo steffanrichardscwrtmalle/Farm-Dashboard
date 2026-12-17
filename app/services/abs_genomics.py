@@ -37,8 +37,8 @@ _MFA_HINTS = (
 )
 
 # ABS Animals grid field -> ST "Herd GBR Females" workbook column.
+# HBN is derived from FullEarTag (last 12 digits), not VisualId (last 6).
 ABS_TO_ST_COLUMNS: dict[str, str] = {
-    "VisualId": "HBN",
     "FullEarTag": "EarTag Number",
     "SireName": "Sire",
     "SireRegNumber": "Sire Reg No ID",
@@ -60,6 +60,26 @@ ABS_TO_ST_COLUMNS: dict[str, str] = {
     "CW": "Chest Width",
     "BD": "Body Depth",
 }
+
+# ST HBN style: digit-only key matching the UK/GB eartag body (12 digits).
+_HBN_DIGIT_LEN = 12
+
+
+def hbn_from_full_ear_tag(full_ear_tag: str | None) -> str | None:
+    """Derive ST-style HBN as the last 12 digits of an ABS FullEarTag.
+
+    Genus Visual ID is only the last 6 digits; ST matches on the full 12-digit
+    body (e.g. ``GB740651436218`` / ``UK740651436218`` → ``740651436218``).
+    Country letter prefixes (GB/UK/…) are ignored via digit extraction.
+    """
+    if full_ear_tag is None:
+        return None
+    digits = re.sub(r"\D", "", str(full_ear_tag).strip())
+    if not digits:
+        return None
+    if len(digits) > _HBN_DIGIT_LEN:
+        return digits[-_HBN_DIGIT_LEN:]
+    return digits
 
 
 class AbsGenomicsError(Exception):
@@ -101,6 +121,7 @@ def abs_record_to_st_row(record: dict[str, str | None]) -> dict[str, Any]:
     row: dict[str, Any] = {}
     for abs_key, st_key in ABS_TO_ST_COLUMNS.items():
         row[st_key] = record.get(abs_key)
+    row["HBN"] = hbn_from_full_ear_tag(record.get("FullEarTag"))
     # Prefer official reg number; fall back to NAAB/SireId when blank.
     if not row.get("Sire Reg No ID"):
         row["Sire Reg No ID"] = record.get("SireId")

@@ -123,6 +123,13 @@ def main(argv: list[str] | None = None) -> int:
             f"({result['bytes']:,} bytes, {result['rows']} rows; ST base: {base})",
             flush=True,
         )
+        print(
+            f"Match: overlay={result.get('overlay_count', 0)} "
+            f"(ABS HBN already in ST), append={result.get('append_count', 0)} "
+            f"(ABS-only); ST rows={result.get('st_rows', 0)}, "
+            f"ABS rows={result.get('abs_rows', 0)}",
+            flush=True,
+        )
         return 0
     except (StGenomicsError, AbsGenomicsError) as exc:
         print(f"ST+ABS genomic fetch failed: {exc}", file=sys.stderr, flush=True)
