@@ -352,69 +352,6 @@ services:
           type: web
           envVarKey: HERD_EXPORT_BASE_PATH
 
-  # Friday ST Strategy + ABS/Genus scrape, combine, upload to OneDrive Genomic
-  # Results. Replaces the former farm-dashboard-st-genomics and
-  # farm-dashboard-abs-genomics crons — suspend/delete those after this job is
-  # live so they do not double-write. Sunday farm-dashboard-genomic-import is
-  # unchanged. Own Playwright image; 1c-2g avoids OOM on combine.
-  - type: cron
-    name: farm-dashboard-st-abs-genomics
-    runtime: docker
-    plan: 1c-2g
-    dockerfilePath: ./Dockerfile.st-genomics
-    schedule: "0 6 * * 5"
-    dockerCommand: python scripts/fetch_st_abs_genomic_results.py
-    envVars:
-      - key: ENVIRONMENT
-        value: production
-      - key: ST_STRATEGY_EMAIL
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: ST_STRATEGY_EMAIL
-      - key: ST_STRATEGY_PASSWORD
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: ST_STRATEGY_PASSWORD
-      - key: ABS_GLOBAL_EMAIL
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: ABS_GLOBAL_EMAIL
-      - key: ABS_GLOBAL_PASSWORD
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: ABS_GLOBAL_PASSWORD
-      # ABS_EVALUATION_ID is optional and discovered from the portal when unset;
-      # omit fromService here so an empty web value does not break Blueprint sync.
-      - key: GRAPH_TENANT_ID
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_TENANT_ID
-      - key: GRAPH_CLIENT_ID
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_CLIENT_ID
-      - key: GRAPH_CLIENT_SECRET
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_CLIENT_SECRET
-      - key: GRAPH_DRIVE_USER_EMAIL
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_DRIVE_USER_EMAIL
-      - key: HERD_EXPORT_BASE_PATH
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: HERD_EXPORT_BASE_PATH
-
   # Inventory-only OneDrive import (CMINV / GADINV). Runs hourly; each farm is
   # checked independently and skipped when that file's fingerprint is unchanged.
   - type: cron
@@ -567,6 +504,78 @@ services:
           name: farm-dashboard
           type: web
           envVarKey: CTS_HOLDING_GAD
+
+
+# Place the ST+ABS genomics cron in Farm Dashboard / Production so it appears
+# in the project Production list (root-level Blueprint services stay ungrouped
+# unless previously moved). Other Farm Dashboard services keep their current
+# Production assignment via root-level definitions.
+projects:
+  - name: Farm Dashboard
+    environments:
+      - name: Production
+        services:
+          # Friday ST Strategy + ABS/Genus scrape, combine, upload to OneDrive
+          # Genomic Results. Replaces farm-dashboard-st-genomics and
+          # farm-dashboard-abs-genomics — suspend those leftovers. Sunday
+          # farm-dashboard-genomic-import unchanged. 1c-2g avoids OOM on combine.
+          - type: cron
+            name: farm-dashboard-st-abs-genomics
+            runtime: docker
+            plan: 1c-2g
+            dockerfilePath: ./Dockerfile.st-genomics
+            schedule: "0 6 * * 5"
+            dockerCommand: python scripts/fetch_st_abs_genomic_results.py
+            envVars:
+              - key: ENVIRONMENT
+                value: production
+              - key: ST_STRATEGY_EMAIL
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: ST_STRATEGY_EMAIL
+              - key: ST_STRATEGY_PASSWORD
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: ST_STRATEGY_PASSWORD
+              - key: ABS_GLOBAL_EMAIL
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: ABS_GLOBAL_EMAIL
+              - key: ABS_GLOBAL_PASSWORD
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: ABS_GLOBAL_PASSWORD
+              # ABS_EVALUATION_ID optional; omit fromService so empty web value
+              # does not break Blueprint sync.
+              - key: GRAPH_TENANT_ID
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: GRAPH_TENANT_ID
+              - key: GRAPH_CLIENT_ID
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: GRAPH_CLIENT_ID
+              - key: GRAPH_CLIENT_SECRET
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: GRAPH_CLIENT_SECRET
+              - key: GRAPH_DRIVE_USER_EMAIL
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: GRAPH_DRIVE_USER_EMAIL
+              - key: HERD_EXPORT_BASE_PATH
+                fromService:
+                  name: farm-dashboard
+                  type: web
+                  envVarKey: HERD_EXPORT_BASE_PATH
 
 databases:
   - name: farm-dashboard-db
