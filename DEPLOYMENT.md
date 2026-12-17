@@ -129,14 +129,25 @@ Blueprint service: `farm-dashboard-genomic-import` in [`render.yaml`](render.yam
 - Skips reload when the newest workbook is unchanged; use `--force` to override
 
 The Friday cron `farm-dashboard-st-genomics` downloads that workbook from ST Strategy
-and saves it in the OneDrive `Genomic Results` folder. The Sunday job then imports
-whichever `.xlsx` in that folder is newest.
+and saves it in the OneDrive `Genomic Results` folder. A second Friday cron,
+`farm-dashboard-abs-genomics`, then merges ABS / Genus Genomic Sampling animals
+onto that ST workbook and writes an `ABS+ST Combined GBR Females - YYYY-MM-DD.xlsx`
+into the same folder. The Sunday job imports whichever `.xlsx` is newest (normally
+the combined file).
 
 - **Schedule:** `0 6 * * 5` (Friday 06:00 UTC, 06:00 GMT / 07:00 BST)
 - **Command:** `python scripts/fetch_st_genomic_results.py`
 - **Image:** `Dockerfile.st-genomics` (Playwright is not in the web image)
 - Set `ST_STRATEGY_EMAIL` and `ST_STRATEGY_PASSWORD` on the web service. The cron
   copies those plus the Graph / `HERD_EXPORT_BASE_PATH` values.
+
+ABS / Genus merge cron:
+
+- **Schedule:** `0 8 * * 5` (Friday 08:00 UTC, after the ST fetch)
+- **Command:** `python scripts/fetch_abs_genomic_results.py`
+- **Image:** same `Dockerfile.st-genomics`
+- Set `ABS_GLOBAL_EMAIL` and `ABS_GLOBAL_PASSWORD` on the web service (optional
+  `ABS_EVALUATION_ID`). The cron copies those plus Graph / `HERD_EXPORT_BASE_PATH`.
 
 Manual run:
 

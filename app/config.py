@@ -397,3 +397,14 @@ ST_STRATEGY_PASSWORD = os.getenv("ST_STRATEGY_PASSWORD", "")
 
 def st_strategy_is_configured() -> bool:
     return bool(ST_STRATEGY_EMAIL and ST_STRATEGY_PASSWORD)
+
+
+# ABS / Genus customer portal (customer.absglobal.com) genomic sampling export.
+ABS_GLOBAL_EMAIL = os.getenv("ABS_GLOBAL_EMAIL", "").strip()
+ABS_GLOBAL_PASSWORD = os.getenv("ABS_GLOBAL_PASSWORD", "")
+# Optional fixed evaluation GUID; when blank the Index page is scraped once.
+ABS_EVALUATION_ID = os.getenv("ABS_EVALUATION_ID", "").strip()
+
+
+def abs_global_is_configured() -> bool:
+    return bool(ABS_GLOBAL_EMAIL and ABS_GLOBAL_PASSWORD)
