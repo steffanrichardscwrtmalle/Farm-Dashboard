@@ -47,6 +47,12 @@ services:
         sync: false
       - key: ST_STRATEGY_PASSWORD
         sync: false
+      - key: ABS_GLOBAL_EMAIL
+        sync: false
+      - key: ABS_GLOBAL_PASSWORD
+        sync: false
+      - key: ABS_EVALUATION_ID
+        sync: false
       - key: PUBLIC_APP_URL
         sync: false
       - key: DOCUSEAL_API_KEY
@@ -368,6 +374,59 @@ services:
           name: farm-dashboard
           type: web
           envVarKey: ST_STRATEGY_PASSWORD
+      - key: GRAPH_TENANT_ID
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: GRAPH_TENANT_ID
+      - key: GRAPH_CLIENT_ID
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: GRAPH_CLIENT_ID
+      - key: GRAPH_CLIENT_SECRET
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: GRAPH_CLIENT_SECRET
+      - key: GRAPH_DRIVE_USER_EMAIL
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: GRAPH_DRIVE_USER_EMAIL
+      - key: HERD_EXPORT_BASE_PATH
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: HERD_EXPORT_BASE_PATH
+
+  # Download ABS/Genus Genomic Sampling animals, merge onto the ST workbook in
+  # OneDrive Genomic Results. Friday 08:00 UTC (after farm-dashboard-st-genomics).
+  # Reuses the Playwright image; Sunday genomic import reads the combined file.
+  - type: cron
+    name: farm-dashboard-abs-genomics
+    runtime: docker
+    dockerfilePath: ./Dockerfile.st-genomics
+    schedule: "0 8 * * 5"
+    dockerCommand: python scripts/fetch_abs_genomic_results.py
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: ABS_GLOBAL_EMAIL
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: ABS_GLOBAL_EMAIL
+      - key: ABS_GLOBAL_PASSWORD
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: ABS_GLOBAL_PASSWORD
+      - key: ABS_EVALUATION_ID
+        fromService:
+          name: farm-dashboard
+          type: web
+          envVarKey: ABS_EVALUATION_ID
       - key: GRAPH_TENANT_ID
         fromService:
           name: farm-dashboard
