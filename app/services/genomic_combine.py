@@ -1,9 +1,10 @@
 """Combine ABS / Genus animal rows with the existing ST GBR females workbook.
 
-The Friday ST cron writes the ST Strategy export into OneDrive ``Genomic
-Results``. This module overlays ABS portal rows onto that sheet (matched on
-HBN) and produces a workbook the Sunday genomic import already knows how to
-load — sheet ``Herd GBR Females`` plus ``animal_data.csv`` on import.
+The Friday ``farm-dashboard-st-abs-genomics`` cron writes the ST Strategy
+export into OneDrive ``Genomic Results``, then overlays ABS portal rows onto
+that sheet (matched on HBN). The result is a workbook the Sunday genomic
+import already knows how to load — sheet ``Herd GBR Females`` plus
+``animal_data.csv`` on import.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ def find_st_base_workbook_meta() -> dict[str, str] | None:
 
     # When the folder only has one file, use it (even if previously combined).
     # Listing every child would need a new Graph helper; for the common case the
-    # ST cron writes ``Females All List GBR - …xlsx`` and that is newest until
+    # ST step writes ``Females All List GBR - …xlsx`` and that is newest until
     # this combine step runs.
     name = (newest.get("name") or "").lower()
     if not is_combined_workbook_name(newest.get("name") or ""):

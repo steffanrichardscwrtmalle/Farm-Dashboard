@@ -17,4 +17,4 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY . .
 
-CMD python scripts/fetch_st_genomic_results.py
+CMD python scripts/fetch_st_abs_genomic_results.py
