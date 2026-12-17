@@ -352,15 +352,18 @@ services:
           type: web
           envVarKey: HERD_EXPORT_BASE_PATH
 
-  # Download the ST Strategy GBR female workbook into OneDrive Genomic Results.
-  # Friday 06:00 UTC (06:00 GMT / 07:00 BST). The Sunday genomic import reads it.
-  # Own image: Playwright/Chromium stays off the web service image.
+  # Friday ST Strategy + ABS/Genus scrape, combine, upload to OneDrive Genomic
+  # Results. Replaces the former farm-dashboard-st-genomics and
+  # farm-dashboard-abs-genomics crons — suspend/delete those after this job is
+  # live so they do not double-write. Sunday farm-dashboard-genomic-import is
+  # unchanged. Own Playwright image; 1c-2g avoids OOM on combine.
   - type: cron
-    name: farm-dashboard-st-genomics
+    name: farm-dashboard-st-abs-genomics
     runtime: docker
+    plan: 1c-2g
     dockerfilePath: ./Dockerfile.st-genomics
     schedule: "0 6 * * 5"
-    dockerCommand: python scripts/fetch_st_genomic_results.py
+    dockerCommand: python scripts/fetch_st_abs_genomic_results.py
     envVars:
       - key: ENVIRONMENT
         value: production
@@ -374,46 +377,6 @@ services:
           name: farm-dashboard
           type: web
           envVarKey: ST_STRATEGY_PASSWORD
-      - key: GRAPH_TENANT_ID
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_TENANT_ID
-      - key: GRAPH_CLIENT_ID
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_CLIENT_ID
-      - key: GRAPH_CLIENT_SECRET
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_CLIENT_SECRET
-      - key: GRAPH_DRIVE_USER_EMAIL
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: GRAPH_DRIVE_USER_EMAIL
-      - key: HERD_EXPORT_BASE_PATH
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: HERD_EXPORT_BASE_PATH
-
-  # Download ABS/Genus Genomic Sampling animals, merge onto the ST workbook in
-  # OneDrive Genomic Results. Friday 08:00 UTC (after farm-dashboard-st-genomics).
-  # Reuses the Playwright image; Sunday genomic import reads the combined file.
-  # 1c-2g: Playwright + pandas/openpyxl combine OOMs on the default 512 MiB plan.
-  - type: cron
-    name: farm-dashboard-abs-genomics
-    runtime: docker
-    plan: 1c-2g
-    dockerfilePath: ./Dockerfile.st-genomics
-    schedule: "0 8 * * 5"
-    dockerCommand: python scripts/fetch_abs_genomic_results.py
-    envVars:
-      - key: ENVIRONMENT
-        value: production
       - key: ABS_GLOBAL_EMAIL
         fromService:
           name: farm-dashboard
