@@ -141,6 +141,7 @@ def _login_session() -> tuple[dict[str, str], str]:
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
+        context = None
         try:
             context = browser.new_context(
                 user_agent=_USER_AGENT,
@@ -184,6 +185,11 @@ def _login_session() -> tuple[dict[str, str], str]:
                 )
             return cookies, token_match.group(1)
         finally:
+            if context is not None:
+                try:
+                    context.close()
+                except Exception:  # noqa: BLE001 - teardown best-effort
+                    pass
             browser.close()
 
 

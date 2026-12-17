@@ -403,9 +403,11 @@ services:
   # Download ABS/Genus Genomic Sampling animals, merge onto the ST workbook in
   # OneDrive Genomic Results. Friday 08:00 UTC (after farm-dashboard-st-genomics).
   # Reuses the Playwright image; Sunday genomic import reads the combined file.
+  # 1c-2g: Playwright + pandas/openpyxl combine OOMs on the default 512 MiB plan.
   - type: cron
     name: farm-dashboard-abs-genomics
     runtime: docker
+    plan: 1c-2g
     dockerfilePath: ./Dockerfile.st-genomics
     schedule: "0 8 * * 5"
     dockerCommand: python scripts/fetch_abs_genomic_results.py
