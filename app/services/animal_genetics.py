@@ -119,7 +119,9 @@ def build_animal_genetics_csv(rows: list[dict[str, Any]]) -> bytes:
     writer = csv.writer(buffer)
     writer.writerow([label for _key, label in EXPORT_COLUMNS])
     for row in rows:
-        writer.writerow([_export_cell(key, row.get(key)) for key, _label in EXPORT_COLUMNS])
+        writer.writerow(
+            [_export_cell(key, row.get(key), excel_safe_csv=True) for key, _label in EXPORT_COLUMNS]
+        )
     return buffer.getvalue().encode("utf-8-sig")
 
 
@@ -154,17 +156,26 @@ def _display_sreg(value: str | None) -> str:
     return text
 
 
-def _export_sreg(value: Any) -> str:
-    """Registration exports keep digits only. HO840… becomes 840…."""
+def _export_sreg(value: Any, *, excel_safe_csv: bool = False) -> str:
+    """Registration exports keep digits only. HO840… becomes 840….
+
+    CSV wraps digit-only values as ``="…"`` so Excel keeps them as text
+    (same intent as the XLSX ``@`` number format) instead of scientific notation.
+    """
     text = "" if value is None else str(value).strip()
     if text == "BULLHO":
         return text
-    return "".join(character for character in text if character.isdigit())
+    digits = "".join(character for character in text if character.isdigit())
+    if excel_safe_csv and digits:
+        return f'="{digits}"'
+    return digits
 
 
-def _export_cell(key: str, value: Any, *, blank: Any = "") -> Any:
+def _export_cell(
+    key: str, value: Any, *, blank: Any = "", excel_safe_csv: bool = False
+) -> Any:
     if key == "sreg":
-        return _export_sreg(value)
+        return _export_sreg(value, excel_safe_csv=excel_safe_csv)
     if key == "gyon":
         return 1
     if value is None:

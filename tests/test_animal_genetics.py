@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import io
 from pathlib import Path
 
@@ -133,10 +134,11 @@ def test_export_sreg_is_digits_only() -> None:
         {"sreg": "HOCAN000011591480"},
         {"sreg": "BULLHO"},
     ]
-    lines = build_animal_genetics_csv(rows).decode("utf-8-sig").splitlines()
-    assert [line.split(",")[2] for line in lines[1:]] == [
-        "840003244009239",
-        "000011591480",
+    # CSV uses ="…" so Excel keeps long digit SREGs as text, not scientific notation.
+    csv_rows = list(csv.reader(io.StringIO(build_animal_genetics_csv(rows).decode("utf-8-sig"))))
+    assert [row[2] for row in csv_rows[1:]] == [
+        '="840003244009239"',
+        '="000011591480"',
         "BULLHO",
     ]
 
