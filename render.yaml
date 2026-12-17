@@ -422,11 +422,8 @@ services:
           name: farm-dashboard
           type: web
           envVarKey: ABS_GLOBAL_PASSWORD
-      - key: ABS_EVALUATION_ID
-        fromService:
-          name: farm-dashboard
-          type: web
-          envVarKey: ABS_EVALUATION_ID
+      # ABS_EVALUATION_ID is optional and discovered from the portal when unset;
+      # omit fromService here so an empty web value does not break Blueprint sync.
       - key: GRAPH_TENANT_ID
         fromService:
           name: farm-dashboard
